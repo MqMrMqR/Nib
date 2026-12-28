@@ -1,0 +1,35 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Nib" Scope="perUser" Manufacturer="MqMrMqR" Version="$(Version)"
+           UpgradeCode="0714A08D-F15D-41B1-B806-B05E42142600">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Nib is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="NibIcon" SourceFile="assets\Nib.ico" />
+    <Property Id="ARPPRODUCTICON" Value="NibIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/MqMrMqR/Nib" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/MqMrMqR/Nib/issues" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUIDialogBmp" Value="assets\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="assets\banner.bmp" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Nib" />
+    <CustomAction Id="LaunchNib" FileRef="NibExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="10" Condition="NOT Installed AND NOT PATCH" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10" Condition="1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchNib" Order="1" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Nib">
+          <Component Id="NibApp" Guid="1AAE702F-F6F3-4FE3-B8B9-24BB91B0A75B">
+            <File Id="NibExe" Source="target\release\nib.exe" Name="Nib.exe" />
+            <RegistryValue Root="HKCU" Key="Software\MqMrMqR\Nib" Name="Version" Value="$(Version)" Type="string" KeyPath="yes" />
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Nib" Target="[#NibExe]" Icon="NibIcon" WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="NibFolder" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Nib"><ComponentRef Id="NibApp" /></Feature>
+  </Package>
+</Wix>
