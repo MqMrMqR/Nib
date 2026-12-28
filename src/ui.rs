@@ -8,7 +8,7 @@ const CREAM: u32 = 0xfff9e9;
 const YELLOW: u32 = 0xffd562;
 const MINT: u32 = 0x87e8c3;
 const QUIET: u32 = 0x527066;
-pub const DOCK: (i32, i32) = (978, 112);
+pub const DOCK: (i32, i32) = (1032, 110);
 pub const PANEL: (i32, i32) = (970, 660);
 #[path = "panel.rs"]
 mod panel;
@@ -42,7 +42,14 @@ pub enum Hit {
     Smooth,
     Sample,
     Replay,
-    HideDock,
+    Minimize,
+    Zoom(i32),
+    Select,
+    Pan,
+    Text,
+    InsertImage,
+    Edit(Edit),
+    Keys,
     ShowDock,
     Close,
     Quit,
@@ -213,11 +220,71 @@ impl Scene {
             ],
             Hit::Run(Action::Dock) => &[&[(5, 9), (12, 16), (19, 9)]],
             Hit::Guide => &[&[(3, 7), (21, 7)], &[(3, 17), (21, 17)]],
+            Hit::Minimize => &[&[(5, 12), (19, 12)]],
+            Hit::Run(Action::Free) => &[&[
+                (4, 2),
+                (4, 19),
+                (9, 14),
+                (14, 22),
+                (17, 20),
+                (12, 12),
+                (20, 12),
+                (4, 2),
+            ]],
+            Hit::InsertImage => &[
+                &[(3, 4), (21, 4), (21, 20), (3, 20), (3, 4)],
+                &[(4, 17), (10, 11), (14, 15), (17, 12), (21, 16)],
+                &[(15, 8), (16, 8)],
+            ],
+            Hit::Text => &[
+                &[(4, 7), (4, 4), (20, 4), (20, 7)],
+                &[(12, 4), (12, 20)],
+                &[(8, 20), (16, 20)],
+            ],
+            Hit::Edit(Edit::All) => &[
+                &[(3, 9), (3, 3), (9, 3)],
+                &[(15, 3), (21, 3), (21, 9)],
+                &[(21, 15), (21, 21), (15, 21)],
+                &[(9, 21), (3, 21), (3, 15)],
+                &[(8, 8), (16, 8), (16, 16), (8, 16), (8, 8)],
+            ],
+            Hit::Edit(Edit::Copy | Edit::Duplicate) => &[
+                &[(7, 15), (3, 15), (3, 3), (15, 3), (15, 7)],
+                &[(8, 8), (21, 8), (21, 21), (8, 21), (8, 8)],
+            ],
+            Hit::Edit(Edit::Paste) => &[
+                &[(8, 5), (4, 5), (4, 21), (20, 21), (20, 5), (16, 5)],
+                &[(8, 3), (16, 3), (16, 8), (8, 8), (8, 3)],
+                &[(8, 13), (16, 13)],
+                &[(8, 17), (14, 17)],
+            ],
+            Hit::Edit(Edit::Group | Edit::Ungroup) => &[
+                &[(4, 4), (20, 4), (20, 20), (4, 20), (4, 4)],
+                &[(8, 9), (12, 9), (12, 13), (8, 13), (8, 9)],
+                &[(12, 13), (16, 13), (16, 17), (12, 17)],
+            ],
+            Hit::Edit(Edit::Front) => &[
+                &[(4, 4), (20, 4)],
+                &[(6, 14), (12, 8), (18, 14)],
+                &[(12, 8), (12, 21)],
+            ],
+            Hit::Edit(Edit::Back) => &[
+                &[(4, 20), (20, 20)],
+                &[(6, 10), (12, 16), (18, 10)],
+                &[(12, 16), (12, 3)],
+            ],
             Hit::Close => &[&[(6, 6), (18, 18)], &[(6, 18), (18, 6)]],
             _ => &[],
         };
         for p in paths {
             self.line(x, y, p, c);
+        }
+        if hit == Hit::Edit(Edit::Duplicate) {
+            self.line(x, y, &[(12, 14), (17, 14)], c);
+            self.line(x, y, &[(14, 12), (14, 17)], c);
+        }
+        if hit == Hit::Edit(Edit::Ungroup) {
+            self.line(x, y, &[(2, 22), (22, 2)], c);
         }
         if hit == Hit::Guide {
             for (a, b) in [(9, 7), (16, 17)] {
@@ -258,201 +325,57 @@ impl Design {
         })
     }
 
-    pub fn dock(
-        &self,
-        s: &Settings,
-        mode: Mode,
-        tool: Tool,
-        ink: &Ink,
-        hover: Option<Hit>,
-        hidden: bool,
-    ) -> Scene {
-        let mut p = Scene::new(DOCK, hover);
-        for i in 0..6 {
-            p.fill(
-                [8 - i, 43 - i, 962 + 2 * i, 60 + 2 * i],
-                19 + i,
-                0x071710,
-                18,
-            );
-        }
-        p.rect([8, 39, 962, 60], 19, 0x50796a);
-        p.rect([9, 40, 960, 58], 18, 0x102f29);
-        p.area(Hit::Move, [10, 40, 26, 58]);
-        for x in [19, 25] {
-            for y in [63, 69, 75] {
-                p.dot(x, y, 1.5, 0x91a89d);
-            }
-        }
-        let switch = Hit::Run(Action::Draw);
-        let over = p.area(switch, [36, 49, 102, 40]);
-        let (label, bg) = match mode {
-            Mode::Pointer => ("Pointer", CREAM),
-            Mode::Draw => ("Drawing", YELLOW),
-            Mode::Board => ("Board", MINT),
-        };
-        p.rect([36, 49, 102, 40], 12, if over { 0xffedab } else { bg });
-        p.icon(
-            44,
-            57,
-            if mode == Mode::Pointer {
-                switch
-            } else {
-                Hit::Tool(Tool::Pen)
-            },
-            FOREST,
+    pub fn message(&self, pic: &mut Pixmap, pt: Pt, msg: &str) {
+        let w = text_width(&self.bold, msg, 14.) + 38;
+        let mut p = Scene::new((w, 38), None);
+        p.rect([0, 0, w, 38], 15, MINT);
+        p.rect([1, 1, w - 2, 36], 14, FOREST);
+        p.center(&self.bold, w / 2, 24, 14., msg, CREAM);
+        pic.draw_pixmap(
+            pt.0 as i32 - w / 2,
+            pt.1 as i32,
+            p.image.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
         );
-        p.label(&self.bold, 73, 74, 14., label, FOREST);
-        let mut tip = None;
-        let mut button =
-            |p: &mut Scene, x: i32, hit: Hit, on: bool, available: bool, name: &str| {
-                if p.area(hit, [x, 49, 36, 40]) {
-                    p.rect([x, 50, 36, 38], 10, 0x305349);
-                    let label = if let Hit::Run(a) = hit {
-                        format!("{}    {}", name, s.label(a as usize))
-                    } else {
-                        name.to_owned()
-                    };
-                    tip = Some((x + 18, label));
+    }
+    pub fn lettering(&self, text: &str, color: u32) -> Option<Media> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 4096 {
+            return None;
+        }
+        let mut lines = vec![];
+        for line in text.lines() {
+            let mut part = String::new();
+            let mut width = 0.;
+            for c in line.chars() {
+                let advance = self.bold.metrics(c, 32.).advance_width;
+                if width + advance > 1500. {
+                    lines.push(std::mem::take(&mut part));
+                    width = 0.;
                 }
-                if on {
-                    p.rect([x, 50, 36, 38], 10, 0x376151);
-                }
-                let c = if !available {
-                    0x638176
-                } else if on {
-                    YELLOW
-                } else if hit == Hit::Run(Action::Clear) {
-                    0xff9b86
-                } else {
-                    CREAM
-                };
-                p.icon(x + 6, 57, hit, c);
-            };
-        for (i, &t) in TOOLS.iter().enumerate() {
-            button(
-                &mut p,
-                146 + i as i32 * 37,
-                Hit::Tool(t),
-                t == tool && mode != Mode::Pointer,
-                true,
-                [
-                    "Pen",
-                    "Highlighter",
-                    "Line",
-                    "Arrow",
-                    "Rectangle",
-                    "Ellipse",
-                    "Stroke eraser",
-                ][i],
-            );
-        }
-        for (i, (hit, label)) in [
-            (Hit::Run(Action::Undo), "Undo"),
-            (Hit::Run(Action::Redo), "Redo"),
-            (Hit::Run(Action::Clear), "Clear all"),
-            (Hit::Run(Action::Board), "Chalkboard"),
-            (Hit::Guide, "Control center"),
-            (Hit::Run(Action::Dock), "Hide toolbar"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let enabled = match i {
-                0 => ink.can_undo(),
-                1 => ink.can_redo(),
-                _ => true,
-            };
-            button(
-                &mut p,
-                735 + i as i32 * 38,
-                *hit,
-                mode == Mode::Board && i == 3,
-                enabled,
-                label,
-            );
-        }
-        let switch_style = Hit::Run(Action::Style);
-        let over = p.area(switch_style, [648, 49, 78, 40]);
-        p.rect(
-            [648, 50, 78, 38],
-            11,
-            if over { 0x426454 } else { 0x23493e },
-        );
-        p.center(&self.bold, 687, 74, 14., s.style.name(), MINT);
-        if over {
-            tip = Some((688, format!("Next ink style    {}", s.label(9))));
-        }
-        for x in [411, 641] {
-            p.rect([x, 54, 1, 30], 0, 0x416056);
-        }
-        for (i, &color) in s.palette.iter().enumerate() {
-            let x = 422 + i as i32 * 22;
-            let hot = p.area(Hit::Chalk(i), [x - 2, 44, 22, 51]);
-            let y = if i == s.shade {
-                49
-            } else if hot {
-                54
-            } else {
-                60
-            };
-            if hot && color != PALETTE[i] {
-                tip = Some((x + 9, format!("#{color:06X}")));
-            } else if hot {
-                tip = Some((
-                    x + 9,
-                    [
-                        "Honey", "Coral", "Mint", "Sky", "Lilac", "Rose", "White", "Ink",
-                    ][i]
-                        .into(),
-                ));
+                part.push(c);
+                width += advance;
             }
-            p.rect([x, y, 16, 87 - y], 4, color);
-            p.fill([x, y + 1, 16, 5], 3, 0xffffff, 78);
-            p.fill([x + 12, y + 3, 4, 84 - y], 2, 0x000000, 39);
-            p.fill([x + 2, y + 6, 2, 80 - y], 1, 0xffffff, 38);
-            if i == s.shade {
-                p.rect([x + 2, 90, 12, 2], 1, color);
-            }
+            lines.push(part);
         }
-        if p.area(Hit::Size, [599, 49, 37, 40]) {
-            p.rect([599, 49, 37, 40], 10, 0x305349);
-            tip = Some((
-                617,
-                format!("Width   {} px    ·    Click or scroll", WIDTHS[s.size]),
-            ));
+        if lines.len() > 96 {
+            return None;
         }
-        p.dot(617, 69, 13., 0x567569);
-        p.dot(617, 69, 12., FOREST);
-        p.dot(617, 69, WIDTHS[s.size] as f32 / 2., CREAM);
-        if hover == Some(switch) {
-            tip = Some((
-                100,
-                format!(
-                    "{}    {}",
-                    if mode == Mode::Pointer {
-                        "Draw"
-                    } else {
-                        "Use pointer"
-                    },
-                    s.label(0)
-                ),
-            ));
-        } else if hover == Some(Hit::Move) {
-            tip = Some((100, "Drag toolbar".into()));
+        let w = lines.iter().map(|v| text_width(&self.bold, v, 32.)).max()? + 16;
+        let mut p = Scene::new((w, lines.len() as i32 * 44 + 10), None);
+        for (i, line) in lines.iter().enumerate() {
+            p.label(&self.bold, 8, 36 + 44 * i as i32, 32., line, color);
         }
-        if hidden && tip.is_none() {
-            tip = Some((105, format!("Ink hidden    {}", s.label(6))));
-        }
-        if let Some((center, text)) = tip {
-            let w = text_width(&self.bold, &text, 13.) + 28;
-            let x = (center - w / 2).clamp(8, DOCK.0 - w - 8);
-            p.rect([x, 2, w, 30], 10, FOREST);
-            p.label(&self.bold, x + 14, 22, 13., &text, CREAM);
-        }
-        p
+        let mut m = Media::still(p.image);
+        m.text = Some(text.into());
+        Some(m)
     }
 }
+#[path = "dock.rs"]
+mod dock;
+pub use dock::dock_size;
 
 #[cfg(test)]
 mod tests {
@@ -461,11 +384,32 @@ mod tests {
     fn all_dock_actions_have_targets() {
         let d = Design::load().unwrap();
         let s = Settings::default();
-        let dock = d.dock(&s, Mode::Pointer, Tool::Pen, &Ink::default(), None, false);
-        for (target, [x, y, w, h]) in &dock.areas {
-            assert_eq!(dock.at(x + w / 2, y + h / 2), Some(*target));
+        for free in [false, true] {
+            let mut ink = Ink::default();
+            ink.free = free;
+            for side in 1..=4 {
+                let dock = d.dock(&s, Mode::Draw, Tool::Pen, &ink, None, side);
+                for (target, [x, y, w, h]) in &dock.areas {
+                    assert_eq!(dock.at(x + w / 2, y + h / 2), Some(*target));
+                    assert!(
+                        *x >= 0
+                            && *y >= 0
+                            && x + w <= dock.image.width() as i32
+                            && y + h <= dock.image.height() as i32
+                    );
+                }
+                let tip = d.dock(&s, Mode::Draw, Tool::Pen, &ink, Some(Hit::Text), side);
+                let (x, y, w, h) = match side {
+                    1 => (0, 72, DOCK.0, 38),
+                    2 => (0, 0, 250, 866),
+                    3 => (0, 0, DOCK.0, 38),
+                    _ => (78, 0, 250, 866),
+                };
+                let area = IntRect::from_xywh(x, y, w as _, h as _).unwrap();
+                let tip = tip.image.clone_rect(area).unwrap();
+                assert!(tip.pixels().iter().any(|p| p.alpha() == 255));
+            }
         }
-        assert_eq!(dock.at(82, 70), Some(Hit::Run(Action::Draw)));
     }
     #[test]
     #[ignore = "writes preview images"]
@@ -479,6 +423,7 @@ mod tests {
             (Tab::Toolbar, "AutoHide"),
             (Tab::Canvas, "Board"),
             (Tab::Guide, "Guide"),
+            (Tab::CanvasKeys, "CanvasKeys"),
         ] {
             let prefs = Settings {
                 style: Style::Liquid,
@@ -496,13 +441,43 @@ mod tests {
                 .save_png(format!("Preview/{name}.png"))
                 .unwrap();
         }
+        let ink = Ink::default();
+        for (side, name) in [(1, "Top"), (2, "Right"), (4, "Left")] {
+            d.dock(
+                &s,
+                Mode::Draw,
+                Tool::Pen,
+                &ink,
+                Some(Hit::Tool(Tool::Marker)),
+                side,
+            )
+            .image
+            .save_png(format!("Preview/{name}.png"))
+            .unwrap();
+        }
+        let mut selection = Ink::default();
+        selection.free = true;
+        selection.start(Mark::new(Tool::Pen, 0, 3., Pt::default()));
+        selection.finish();
+        selection.edit(Edit::All);
+        d.dock(
+            &s,
+            Mode::Draw,
+            Tool::Pen,
+            &selection,
+            Some(Hit::Edit(Edit::Duplicate)),
+            3,
+        )
+        .image
+        .save_png("Preview/Free.png")
+        .unwrap();
         d.dock(
             &s,
             Mode::Draw,
             Tool::Pen,
             &Ink::default(),
             Some(Hit::Size),
-            false,
+            3,
         )
         .image
         .save_png("Preview/Tools.png")

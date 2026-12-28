@@ -42,7 +42,12 @@ fn win32_live_overlay() {
         app.restore_keys();
         assert!(app.controls.notice.contains(&app.settings.keys[i].label()));
         for (n, b) in app.settings.keys[..COUNT].iter_mut().enumerate() {
-            b.key = 124 + n as u32;
+            if n == 12 {
+                b.key = 71;
+                b.mods = 3;
+            } else {
+                b.key = 124 + n as u32;
+            }
         }
         assert_eq!(bind(app.panel.h, &app.settings.keys), None);
     }
@@ -61,7 +66,22 @@ fn win32_live_overlay() {
         now,
     )
     .unwrap();
+    assert!(!app.dock_open && unsafe { IsWindowVisible(app.dock.h) } == 0);
+    hotkey(&mut app, Action::Draw);
+    let now = Instant::now();
+    app.check_edge(
+        POINT {
+            x: screen.right / 2,
+            y: screen.top,
+        },
+        now,
+    )
+    .unwrap();
+    app.show_frame(now + std::time::Duration::from_millis(250))
+        .unwrap();
     assert!(app.dock_open && unsafe { IsWindowVisible(app.dock.h) } != 0);
+    assert_eq!(app.dock.y, screen.top);
+    assert_eq!(app.side, 1);
     app.check_edge(
         POINT {
             x: screen.right / 2,
@@ -72,7 +92,7 @@ fn win32_live_overlay() {
     .unwrap();
     assert!(!app.dock_open);
     app.settings.auto_hide = false;
-    app.reopen().unwrap();
+    hotkey(&mut app, Action::Pointer);
     let toggle = MSG {
         hwnd: app.panel.h,
         message: buttons::BUTTON,
@@ -116,7 +136,49 @@ fn win32_live_overlay() {
             .alpha()
     };
     assert_eq!(pixel(&app), 255);
+    let undo = MSG {
+        hwnd: app.panel.h,
+        message: WM_HOTKEY,
+        wParam: commands::FIRST,
+        ..Default::default()
+    };
+    assert_eq!(app.keys.get(commands::FIRST), Some(Hit::Run(Action::Undo)));
+    app.dispatch(&undo).unwrap();
+    assert_eq!(pixel(&app), 1);
+    app.dispatch(&MSG {
+        wParam: commands::FIRST + 2,
+        ..undo
+    })
+    .unwrap();
+    assert_eq!(pixel(&app), 255);
+    let free = MSG {
+        hwnd: app.panel.h,
+        message: buttons::BUTTON,
+        wParam: 6,
+        ..Default::default()
+    };
+    app.dispatch(&free).unwrap();
+    assert!(app.ink.free);
+    mouse(&mut app, WM_LBUTTONDOWN, 120);
+    mouse(&mut app, WM_MOUSEMOVE, 350);
+    mouse(&mut app, WM_LBUTTONUP, 350);
+    assert_eq!(app.ink.selection_len(), 1);
+    assert_eq!(pixel(&app), 1);
+    app.dispatch(&undo).unwrap();
+    assert_eq!(pixel(&app), 255);
+    app.dispatch(&free).unwrap();
+    assert_eq!(app.mode, Mode::Draw);
+    assert!(!app.ink.free);
     hotkey(&mut app, Action::Pointer);
+    assert!(app.keys.get(commands::FIRST).is_none());
+    assert_ne!(
+        unsafe { RegisterHotKey(app.panel.h, 200, MOD_CONTROL, 90) },
+        0
+    );
+    unsafe {
+        UnregisterHotKey(app.panel.h, 200);
+    }
+    assert_eq!(unsafe { IsWindowVisible(app.dock.h) }, 0);
     assert_eq!(pixel(&app), 255);
     assert_eq!(
         hit(),
@@ -159,7 +221,12 @@ fn win32_live_overlay() {
     hotkey(&mut app, Action::Dock);
     assert_eq!(unsafe { IsWindowVisible(app.dock.h) }, 0);
     app.reopen().unwrap();
-    assert_ne!(unsafe { IsWindowVisible(app.dock.h) }, 0);
+    assert_eq!(unsafe { IsWindowVisible(app.dock.h) }, 0);
+    assert!(app.panel_open);
+    app.pick(Hit::Minimize).unwrap();
+    assert!(app.panel.minimized());
+    app.reopen().unwrap();
+    assert!(!app.panel.minimized());
     hotkey(&mut app, Action::Draw);
     app.dispatch(&MSG {
         hwnd: app.panel.h,
@@ -168,6 +235,25 @@ fn win32_live_overlay() {
         ..Default::default()
     })
     .unwrap();
+    assert!(app.ink.free);
+    hotkey(&mut app, Action::Pointer);
+    assert_eq!(app.mode, Mode::Pointer);
+    app.dispatch(&free).unwrap();
+    assert!(app.ink.free);
+    app.pick(Hit::Text).unwrap();
+    let writer = app.writer.as_ref().unwrap().h;
+    unsafe {
+        SetWindowTextW(writer, w!("Hello Nib"));
+    }
+    app.dispatch(&MSG {
+        hwnd: writer,
+        message: WM_KEYDOWN,
+        wParam: VK_RETURN as _,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(app.ink.selected_text(), Some("Hello Nib"));
+    app.dispatch(&free).unwrap();
     assert_eq!(app.mode, Mode::Pointer);
 }
 
@@ -180,10 +266,11 @@ fn packaged_app_message_loop() {
     let profile = std::env::current_dir()
         .unwrap()
         .join(format!("target/smoke-{}", std::process::id()));
-    let mut child = Command::new("dist/Nib.exe")
-        .env("LOCALAPPDATA", &profile)
-        .spawn()
-        .unwrap();
+    let mut child =
+        Command::new(std::env::var_os("NIB_PACKAGED_EXE").unwrap_or_else(|| "dist/Nib.exe".into()))
+            .env("LOCALAPPDATA", &profile)
+            .spawn()
+            .unwrap();
     let wait_for = |test: &dyn Fn() -> bool| {
         for _ in 0..125 {
             if test() {
@@ -201,7 +288,7 @@ fn packaged_app_message_loop() {
         let panel = find(w!("Nib"));
         let tools = find(w!("Nib · Tools"));
         let canvas = find(w!("Nib · Ink"));
-        assert!(IsWindowVisible(tools) != 0 && IsWindowVisible(canvas) != 0);
+        assert!(IsWindowVisible(tools) == 0 && IsWindowVisible(canvas) != 0);
         let mut pid = 0;
         GetWindowThreadProcessId(panel, &mut pid);
         assert_eq!(pid, child.id());
@@ -213,12 +300,25 @@ fn packaged_app_message_loop() {
         }
         PostMessageW(panel, WM_HOTKEY, 1, 0);
         assert!(wait_for(&|| !through() && IsWindowVisible(panel) == 0));
-        PostMessageW(panel, WM_HOTKEY, ESC as usize, 0);
+        assert!(wait_for(&|| IsWindowVisible(tools) != 0));
+        PostMessageW(panel, WM_HOTKEY, Action::Pointer as usize + 1, 0);
         assert!(wait_for(&through));
         PostMessageW(panel, WM_HOTKEY, 8, 0);
         assert!(wait_for(&|| IsWindowVisible(tools) == 0));
+        SendMessageW(panel, TRAY, 1, WM_LBUTTONUP as _);
+        assert!(wait_for(&|| IsWindowVisible(panel) != 0));
+        assert_eq!(IsWindowVisible(tools), 0);
+        ShowWindowAsync(panel, SW_MINIMIZE);
+        assert!(wait_for(&|| IsIconic(panel) != 0));
+        SendMessageW(panel, TRAY, 1, WM_LBUTTONUP as _);
+        assert!(wait_for(
+            &|| IsIconic(panel) == 0 && IsWindowVisible(panel) != 0
+        ));
+        SendMessageW(panel, WM_CLOSE, 0, 0);
+        assert!(wait_for(&|| IsWindowVisible(panel) == 0));
         PostMessageW(panel, REOPEN, 0, 0);
-        assert!(wait_for(&|| IsWindowVisible(tools) != 0));
+        assert!(wait_for(&|| IsWindowVisible(panel) != 0));
+        assert_eq!(IsWindowVisible(tools), 0);
         PostMessageW(panel, WM_QUIT, 0, 0);
     });
     if !wait_for(&|| find(w!("Nib")).is_null()) {

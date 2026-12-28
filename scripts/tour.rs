@@ -64,7 +64,8 @@ fn tour() {
             0..40 => (Tool::Pen, "Circle a detail", "D"),
             40..74 => (Tool::Arrow, "Point it out", ""),
             74..126 => (Tool::Arrow, "Use the app underneath", "P"),
-            126..161 => (Tool::Arrow, "Switch to a chalkboard", "B"),
+            126..137 => (Tool::Arrow, "Switch to a chalkboard", "B"),
+            137..161 => (Tool::Arrow, "Move a selection", "Free"),
             161..178 => (Tool::Arrow, "Clear all ink", "C"),
             _ => (Tool::Arrow, "Back to your desktop", "P"),
         };
@@ -135,12 +136,28 @@ fn tour() {
         if frame >= 161 {
             ink.clear();
         }
+        let free = (137..161).contains(&frame);
+        let t = ((frame as f32 - 140.) / 16.).clamp(0., 1.);
+        let movement = t * t * (3. - 2. * t);
+        let q = Pt(445. - 160. * movement, 251. + 100. * movement);
+        if free {
+            ink.free = true;
+            ink.edit(Edit::All);
+            ink.begin_edit(Pt(445., 251.), false, false);
+            ink.drag_edit(q, false);
+        }
         ink.draw(&mut p.image, Pt::default());
+        if free {
+            ink.handles(&mut p.image, Pt::default());
+            pointer(&mut p, q);
+        }
         let w = text_width(&d.bold, caption, 18.) + 48;
         p.fill([27, 25, w, 50], 15, 0x0c2723, 239);
         p.label(&d.bold, 51, 57, 18., caption, CREAM);
         if !shortcut.is_empty() {
-            let key = if frame < 40 || (74..126).contains(&frame) {
+            let key = if free {
+                "Button 5".to_owned()
+            } else if frame < 40 || (74..126).contains(&frame) {
                 "Ctrl + Button 4".to_string()
             } else {
                 format!("Ctrl + Alt + Shift + {shortcut}")
@@ -148,15 +165,23 @@ fn tour() {
             p.rect([27, 84, 183, 32], 10, YELLOW);
             p.center(&d.bold, 118, 105, 14., &key, FOREST);
         }
-        let dock = d.dock(&s, mode, tool, &ink, None, false);
-        p.image.draw_pixmap(
-            51,
-            423,
-            dock.image.as_ref(),
-            &PixmapPaint::default(),
-            Transform::identity(),
-            None,
-        );
+        if mode != Mode::Pointer {
+            let dock = d.dock(&s, mode, tool, &ink, None, 3);
+            let progress = if frame < 74 {
+                (frame as f32 / 4.).min(1.)
+            } else {
+                ((frame as f32 - 126.) / 4.).clamp(0., 1.)
+            };
+            let bar = crate::edge::Slide::default().frame(&dock.image, 3, progress);
+            p.image.draw_pixmap(
+                (1080 - DOCK.0) / 2,
+                442,
+                bar.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
         match frame {
             0..40 => {
                 let Pt(x, y) = circle(n as f32 / 30.);

@@ -1,7 +1,10 @@
 use crate::settings::*;
 use std::{rc::Rc, time::Instant};
+#[path = "editor.rs"]
+mod editor;
 #[path = "effects.rs"]
 mod effects;
+pub use editor::*;
 use tiny_skia::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +71,12 @@ fn near(a: Pt, b: Pt, c: Pt, d: Pt, r: f32) -> bool {
         || d.distance_to(a, b) <= r
 }
 
+#[derive(Clone)]
 pub struct Mark {
+    id: u64,
+    group: Option<u64>,
+    pose: Pose,
+    media: Option<Rc<Media>>,
     tool: Tool,
     width: f32,
     rgb: u32,
@@ -86,6 +94,10 @@ pub struct Mark {
 impl Mark {
     pub fn new(tool: Tool, rgb: u32, width: f32, start: Pt) -> Self {
         Self {
+            id: Self::next_id(),
+            group: None,
+            pose: Pose::default(),
+            media: None,
             tool,
             rgb,
             width: if tool == Tool::Marker {
@@ -170,6 +182,9 @@ impl Mark {
 type Page = Vec<Rc<Mark>>;
 #[derive(Default)]
 pub struct Ink {
+    pub view: Pose,
+    pub free: bool,
+    selection: editor::Selection,
     marks: Page,
     undo: Vec<Page>,
     redo: Vec<Page>,
@@ -191,6 +206,7 @@ impl Ink {
         if self.marks.len() == len {
             return false;
         }
+        self.prune();
         for history in [&mut self.undo, &mut self.redo] {
             for page in history.iter_mut() {
                 page.retain(|m| !m.expired());
@@ -225,7 +241,8 @@ impl Ink {
             if self.previous.is_none() {
                 self.previous = Some(self.marks.clone());
             }
-            self.marks.retain(|s| !s.hit(last, p, radius));
+            self.marks
+                .retain(|s| !s.touches(last, p, radius / self.view.scale));
         }
         mark.extend(p);
     }
@@ -237,6 +254,7 @@ impl Ink {
         }
     }
     pub fn finish(&mut self) {
+        self.end_edit();
         if let Some(mut mark) = self.draft.take() {
             if let Some(old) = self.previous.take() {
                 if old.len() != self.marks.len() {
@@ -251,10 +269,12 @@ impl Ink {
     }
     pub fn undo(&mut self) {
         self.finish();
+        self.deselect();
         Self::step(&mut self.marks, &mut self.undo, &mut self.redo);
     }
     pub fn redo(&mut self) {
         self.finish();
+        self.deselect();
         Self::step(&mut self.marks, &mut self.redo, &mut self.undo);
     }
     fn step(page: &mut Page, from: &mut Vec<Page>, to: &mut Vec<Page>) {
@@ -271,13 +291,14 @@ impl Ink {
     pub fn clear(&mut self) {
         self.finish();
         if !self.marks.is_empty() {
+            self.deselect();
             let old = std::mem::take(&mut self.marks);
             self.record(old);
         }
     }
     pub fn settled(&self, surface: &mut Pixmap, origin: Pt) {
         for m in &self.marks {
-            m.draw(surface, origin);
+            m.draw_with(surface, origin, self.view);
         }
     }
     #[cfg(test)]
@@ -291,7 +312,7 @@ impl Ink {
     pub fn draw_draft(&self, surface: &mut Pixmap, origin: Pt) {
         if let Some(m) = &self.draft {
             if m.tool != Tool::Eraser {
-                m.draw(surface, origin);
+                m.draw_with(surface, origin, self.view);
             }
         }
     }

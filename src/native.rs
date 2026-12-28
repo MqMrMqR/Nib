@@ -12,6 +12,7 @@ pub use windows_sys::{
     },
 };
 
+pub const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 pub const TRAY: u32 = WM_APP + 1;
 pub const REOPEN: u32 = WM_APP + 2;
 pub const RESIZE: u32 = WM_APP + 3;
@@ -19,6 +20,8 @@ pub const DISMISS: u32 = WM_APP + 4;
 pub const END_DRAG: u32 = WM_APP + 5;
 pub const CANCEL_RECORD: u32 = WM_APP + 6;
 pub const TASKBAR_READY: u32 = WM_APP + 7;
+pub const TRAY_EVENT: u32 = WM_APP + 8;
+pub const RESTORED: u32 = WM_APP + 10;
 pub const ESC: i32 = 90;
 pub const TICK: usize = 77;
 pub fn timer(h: HWND, ms: u32) {
@@ -51,6 +54,14 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
     match msg {
         WM_MOUSEACTIVATE if style & WS_EX_NOACTIVATE != 0 => return MA_NOACTIVATE as _,
         WM_NCHITTEST if style & WS_EX_TRANSPARENT != 0 => return HTTRANSPARENT as _,
+        // Explorer can deliver this synchronously, outside GetMessageW.
+        TRAY => {
+            PostMessageW(h, TRAY_EVENT, w, l);
+            return 0;
+        }
+        WM_SIZE if style & WS_EX_APPWINDOW != 0 && w == SIZE_RESTORED as usize => {
+            PostMessageW(h, RESTORED, 0, 0);
+        }
         WM_KILLFOCUS => {
             PostMessageW(h, CANCEL_RECORD, 0, 0);
         }
@@ -154,6 +165,8 @@ impl Window {
             let mut styles = WS_EX_LAYERED | WS_EX_TOPMOST;
             if !interactive {
                 styles |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            } else {
+                styles |= WS_EX_APPWINDOW;
             }
             if ink {
                 styles |= WS_EX_TRANSPARENT;
@@ -162,7 +175,12 @@ impl Window {
                 styles,
                 CLASS,
                 wide(title).as_ptr(),
-                WS_POPUP,
+                WS_POPUP
+                    | if interactive {
+                        WS_MINIMIZEBOX | WS_SYSMENU
+                    } else {
+                        0
+                    },
                 0,
                 0,
                 1,
@@ -205,6 +223,21 @@ impl Window {
                 0,
                 SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
             );
+        }
+    }
+    pub fn minimized(&self) -> bool {
+        unsafe { IsIconic(self.h) != 0 }
+    }
+    pub fn minimize(&self) {
+        unsafe {
+            ShowWindow(self.h, SW_MINIMIZE);
+        }
+    }
+    pub fn restore(&self) {
+        if self.minimized() {
+            unsafe {
+                ShowWindow(self.h, SW_RESTORE);
+            }
         }
     }
     pub fn show(&self, activate: bool) {
@@ -415,8 +448,8 @@ pub fn menu(h: HWND) -> i32 {
     unsafe {
         let m = CreatePopupMenu();
         for (i, name) in [
-            "Show toolbar",
-            "Control center",
+            "Open Nib",
+            "Free mode",
             "Draw on screen",
             "Use pointer",
             "Chalkboard",

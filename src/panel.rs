@@ -14,6 +14,7 @@ pub enum Tab {
     Toolbar,
     Canvas,
     Guide,
+    CanvasKeys,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adjust {
@@ -161,12 +162,13 @@ impl Design {
             (Tab::Shortcuts, "Shortcuts", Hit::Guide),
             (Tab::Toolbar, "Toolbar", Hit::Tool(Tool::Rectangle)),
             (Tab::Canvas, "Chalkboard", Hit::Run(Action::Board)),
+            (Tab::CanvasKeys, "Canvas keys", Hit::Run(Action::Free)),
             (Tab::Guide, "Quick start", Hit::Run(Action::Draw)),
         ]
         .into_iter()
         .enumerate()
         {
-            let y = 124 + i as i32 * 53;
+            let y = 124 + i as i32 * 45;
             let selected = state.tab == tab;
             let hot = p.area(Hit::Tab(tab), [15, y, 174, 45]);
             if selected || hot {
@@ -201,7 +203,7 @@ impl Design {
             p.fill([x, 535 - h, 16, 5], 3, 0xffffff, 60);
         }
         p.rect([23, 536, 156, 2], 1, 0x427367);
-        p.label(&self.body, 26, 569, 14., "Nib  /  1.1.0", 0xb1cec0);
+        p.label(&self.body, 26, 569, 14., "Nib  /  1.2.0", 0xb1cec0);
         if p.area(Hit::Quit, [15, 593, 174, 44]) {
             p.rect([15, 593, 174, 44], 12, ACTIVE);
         }
@@ -218,16 +220,21 @@ impl Design {
             ),
             Tab::Toolbar => (
                 "Toolbar",
-                "Bring the tool shelf to the pointer when it reaches a screen edge.",
+                "The toolbar appears only while drawing or editing. Labels always face inward.",
             ),
             Tab::Canvas => (
                 "Chalkboard",
-                "Put a background behind the same ink. Press Esc to return to the desktop.",
+                "Put a background behind the same ink. Right-click to return to the desktop.",
             ),
+            Tab::CanvasKeys=>("Canvas keys","These shortcuts work while drawing or editing. Right-click to return to your desktop."),
             Tab::Guide => ("Quick start", "Your screen keeps moving while you draw."),
         };
         p.label(&self.bold, 234, 49, 28., title, FOREST);
         p.label(&self.body, 235, 76, 15., subtitle, QUIET);
+        if p.area(Hit::Minimize, [867, 21, 38, 38]) {
+            p.rect([867, 21, 38, 38], 19, CARD);
+        }
+        p.icon(874, 28, Hit::Minimize, FOREST);
         if p.area(Hit::Close, [912, 21, 38, 38]) {
             p.rect([912, 21, 38, 38], 19, CARD);
         }
@@ -237,6 +244,7 @@ impl Design {
             Tab::Shortcuts => self.shortcuts(&mut p, s, state),
             Tab::Toolbar => self.toolbar(&mut p, s),
             Tab::Canvas => self.chalkboard(&mut p, s),
+            Tab::CanvasKeys => self.canvas_keys(&mut p),
             Tab::Guide => self.guide(&mut p, s),
         }
         p.rect([234, 580, 706, 1], 0, BORDER);
@@ -261,14 +269,27 @@ impl Design {
             );
             self.chip(&mut p, Hit::Close, [831, 599, 109, 41], "Done", true);
         } else {
-            p.label(
-                &self.body,
-                235,
-                624,
-                14.,
-                "Right-click or press Esc to use your apps.",
-                QUIET,
+            self.chip(
+                &mut p,
+                Hit::Run(Action::Free),
+                [234, 599, 153, 41],
+                "Free mode",
+                true,
             );
+            if p.hover == Some(Hit::Minimize) || p.hover == Some(Hit::Close) {
+                p.label(
+                    &self.body,
+                    404,
+                    624,
+                    14.,
+                    if p.hover == Some(Hit::Minimize) {
+                        "Minimize to taskbar"
+                    } else {
+                        "Hide in tray"
+                    },
+                    QUIET,
+                );
+            }
             self.chip(
                 &mut p,
                 Hit::Practice,
@@ -455,15 +476,75 @@ impl Design {
         p.label(&self.bold, 734, 558, 14., &s.label(9), FOREST);
     }
 
+    fn canvas_keys(&self, p: &mut Scene) {
+        for (col, (title, entries)) in [
+            (
+                "DRAW & NAVIGATE",
+                [
+                    ("Select", "V / S / Esc"),
+                    ("Pencil", "P / B"),
+                    ("Text or edit text", "T"),
+                    ("Image or GIF", "G"),
+                    ("Marker / eraser", "H / E"),
+                    ("Line / arrow", "L / A"),
+                    ("Box / ellipse", "R / O"),
+                    ("Pan", "Space + drag"),
+                    ("Zoom", "Ctrl + plus / minus"),
+                    ("Reset view", "Ctrl + 0"),
+                    ("Canvas keys", "Ctrl + /"),
+                    ("Use desktop", "Right-click"),
+                ],
+            ),
+            (
+                "EDIT OBJECTS",
+                [
+                    ("Undo / redo", "Ctrl + Z / Y"),
+                    ("Redo", "Ctrl + Shift + Z"),
+                    ("Select all", "Ctrl + A"),
+                    ("Add to selection", "Shift + click"),
+                    ("Copy / cut", "Ctrl + C / X"),
+                    ("Paste", "Ctrl + V"),
+                    ("Duplicate", "Ctrl + D"),
+                    ("Delete", "Del / Backspace"),
+                    ("Group / split", "Ctrl + G / Ctrl + Shift + G"),
+                    ("Front / back", "Ctrl + ] / ["),
+                    ("Nudge", "Arrow keys"),
+                    ("Snap rotation", "Shift + drag"),
+                ],
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let x = 234 + col as i32 * 359;
+            p.rect([x, 101, 347, 463], 16, CARD);
+            p.label(&self.bold, x + 16, 129, 13., title, QUIET);
+            for (i, (action, key)) in entries.iter().enumerate() {
+                let y = 159 + i as i32 * 35;
+                if i % 2 == 0 {
+                    p.rect([x + 6, y - 22, 335, 31], 7, PALE);
+                }
+                p.label(&self.body, x + 16, y, 14., action, FOREST);
+                p.label(
+                    &self.bold,
+                    x + 329 - text_width(&self.bold, key, 14.),
+                    y,
+                    14.,
+                    key,
+                    FOREST,
+                );
+            }
+        }
+    }
     fn shortcuts(&self, p: &mut Scene, s: &Settings, state: &Panel) {
         for (x, heading) in [(245, "ACTION"), (481, "PRIMARY"), (715, "ALTERNATE")] {
             p.label(&self.bold, x, 109, 12., heading, QUIET);
         }
         for (i, &label) in LABELS.iter().enumerate() {
-            let y = 118 + i as i32 * 38;
+            let y = 118 + i as i32 * 35;
             p.label(&self.bold, 245, y + 23, 15., label, FOREST);
             for (j, x) in [(i, 468), (i + COUNT, 703)] {
-                let hot = p.area(Hit::Record(j), [x, y, 228, 33]);
+                let hot = p.area(Hit::Record(j), [x, y, 228, 31]);
                 let key = s.keys[j];
                 let active = state.recording == Some(j);
                 let bg = if active {
@@ -477,7 +558,7 @@ impl Design {
                 } else {
                     PALE
                 };
-                p.rect([x, y, 228, 33], 9, bg);
+                p.rect([x, y, 228, 31], 9, bg);
                 let label = if active {
                     "Press keys or a button…".to_string()
                 } else if key.key == 0 {
@@ -528,14 +609,29 @@ impl Design {
             4 => (394, 208),
             _ => (461, 260),
         };
-        p.rect([x, y, 251, 37], 10, 0x0e2924);
-        p.rect([x + 7, y + 6, 47, 25], 7, CREAM);
-        p.icon(x + 18, y + 6, Hit::Run(Action::Draw), FOREST);
-        for (i, &col) in s.palette.iter().take(6).enumerate() {
-            p.rect([x + 68 + i as i32 * 17, y + 11, 12, 19], 3, col);
+        if matches!(s.edge, 2 | 4) {
+            let x = if s.edge == 2 { 746 } else { 390 };
+            p.rect([x, 151, 36, 148], 10, 0x0e2924);
+            p.icon(x + 6, 158, Hit::Run(Action::Free), YELLOW);
+            for (i, &col) in s.palette.iter().enumerate() {
+                p.dot(
+                    x + 11 + 13 * (i as i32 % 2),
+                    196 + 14 * (i as i32 / 2),
+                    5.,
+                    col,
+                );
+            }
+            p.icon(x + 6, 260, Hit::Guide, CREAM);
+        } else {
+            p.rect([x, y, 251, 37], 10, 0x0e2924);
+            p.rect([x + 7, y + 6, 47, 25], 7, CREAM);
+            p.icon(x + 18, y + 6, Hit::Run(Action::Draw), FOREST);
+            for (i, &col) in s.palette.iter().take(6).enumerate() {
+                p.rect([x + 68 + i as i32 * 17, y + 11, 12, 19], 3, col);
+            }
+            p.icon(x + 180, y + 6, Hit::Run(Action::Undo), CREAM);
+            p.icon(x + 217, y + 6, Hit::Guide, CREAM);
         }
-        p.icon(x + 180, y + 6, Hit::Run(Action::Undo), CREAM);
-        p.icon(x + 217, y + 6, Hit::Guide, CREAM);
         self.toggle(p, Hit::AutoHide, (235, 361), "Auto Hide", s.auto_hide);
         p.label(
             &self.body,
@@ -545,7 +641,7 @@ impl Design {
             if s.auto_hide {
                 "Move to an edge to reveal the shelf on that display."
             } else {
-                "The shelf stays where you drag it."
+                "Drag the grip to dock the toolbar at another edge."
             },
             QUIET,
         );
@@ -573,8 +669,14 @@ impl Design {
             "Hide after leaving",
             format!("{} ms", HIDE[s.hide]),
         );
-        self.chip(p, Hit::ShowDock, [721, 490, 214, 33], "Show toolbar", true);
-        self.chip(p, Hit::HideDock, [721, 528, 214, 33], "Hide toolbar", false);
+        self.chip(
+            p,
+            Hit::ShowDock,
+            [721, 490, 214, 33],
+            "Try in draw mode",
+            true,
+        );
+        self.chip(p, Hit::Keys, [721, 528, 214, 33], "Canvas shortcuts", false);
     }
     fn chalkboard(&self, p: &mut Scene, s: &Settings) {
         let light = s.board_paper == 3;
@@ -630,7 +732,7 @@ impl Design {
         );
         for (i, (title, key)) in [
             ("Toggle drawing", 0),
-            ("Use the desktop with ink visible", 1),
+            ("Select and move objects", 12),
             ("Clear all ink", 5),
             ("Open the control center", 8),
         ]
@@ -673,6 +775,7 @@ mod tests {
             Tab::Toolbar,
             Tab::Canvas,
             Tab::Guide,
+            Tab::CanvasKeys,
         ] {
             let state = Panel {
                 tab,

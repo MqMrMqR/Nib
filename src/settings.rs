@@ -17,8 +17,9 @@ pub enum Action {
     Style,
     Color,
     Width,
+    Free,
 }
-pub const COUNT: usize = 12;
+pub const COUNT: usize = 13;
 pub const SLOTS: usize = 2 * COUNT;
 pub const ACTIONS: [Action; COUNT] = [
     Action::Draw,
@@ -33,6 +34,7 @@ pub const ACTIONS: [Action; COUNT] = [
     Action::Style,
     Action::Color,
     Action::Width,
+    Action::Free,
 ];
 pub const LABELS: [&str; COUNT] = [
     "Toggle drawing",
@@ -47,6 +49,7 @@ pub const LABELS: [&str; COUNT] = [
     "Next ink style",
     "Next color",
     "Next width",
+    "Toggle Free mode",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,23 +100,28 @@ impl Binding {
 }
 fn defaults() -> [Binding; SLOTS] {
     let mut keys = [Binding::default(); SLOTS];
-    for (i, &key) in b"DPBZYCVTKINW".iter().enumerate() {
+    for (i, &key) in b"DPBZYCVTKINWG".iter().enumerate() {
         keys[i] = Binding {
             mods: 7,
             key: key as u32,
         };
     }
     keys[COUNT] = Binding { mods: 2, key: 5 };
+    keys[COUNT + Action::Free as usize] = Binding { mods: 0, key: 6 };
     keys
 }
 fn load_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[Binding; SLOTS], D::Error> {
     let raw = Vec::<Binding>::deserialize(deserializer)?;
-    if raw.len() == 8 {
-        let mut keys = defaults();
-        keys[..8].copy_from_slice(&raw);
-        for i in 8..COUNT {
-            if keys[..i].contains(&keys[i]) {
-                keys[i] = Binding::default();
+    if matches!(raw.len(), 8 | 24) {
+        let mut keys = [Binding::default(); SLOTS];
+        let count = raw.len().min(12);
+        keys[..count].copy_from_slice(&raw[..count]);
+        if raw.len() == 24 {
+            keys[COUNT..COUNT + 12].copy_from_slice(&raw[12..]);
+        }
+        for (i, key) in defaults().into_iter().enumerate() {
+            if (i % COUNT >= count || (raw.len() == 8 && i >= COUNT)) && !keys.contains(&key) {
+                keys[i] = key;
             }
         }
         Ok(keys)
@@ -281,6 +289,18 @@ mod tests {
         assert!(s.valid());
         s.keys[0].key = 123;
         assert!(!s.valid());
+    }
+    #[test]
+    fn previous_alternates_keep_their_actions() {
+        let mut old = defaults()[..12].to_vec();
+        old.extend_from_slice(&defaults()[COUNT..COUNT + 12]);
+        old[14] = Binding { mods: 0, key: 6 };
+        let s: Settings =
+            serde_json::from_value(serde_json::json!({"keys":old,"auto_hide":true})).unwrap();
+        assert!(s.valid() && s.auto_hide);
+        assert_eq!(s.keys[COUNT].label(), "Ctrl + Button 4");
+        assert_eq!(s.keys[COUNT + 2].label(), "Button 5");
+        assert_eq!(s.keys[COUNT + Action::Free as usize].key, 0);
     }
     #[test]
     fn settings_upgrade_preserves_custom_keys() {

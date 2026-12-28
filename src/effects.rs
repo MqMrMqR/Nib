@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) struct Drop {
     source: Pt,
-    end: Pt,
+    pub(super) end: Pt,
     bead: Pt,
     radius: f32,
     detached: bool,
@@ -69,6 +69,9 @@ impl Mark {
         matches!(self.style, Style::Fade | Style::Laser) && self.age() >= self.life
     }
     pub(super) fn moving(&self) -> bool {
+        if self.media.as_ref().is_some_and(|m| m.frames.len() > 1) {
+            return true;
+        }
         match self.style {
             Style::Pulse | Style::Fade | Style::Laser => true,
             Style::Liquid => self.age() * self.speed < 7.5,
@@ -174,7 +177,7 @@ impl Mark {
             if d.detached {
                 circle(pic, d.end, d.radius * 0.6, &ink, tr);
             }
-            if d.bead.1 + tr.ty > pic.height() as f32 + 2. * d.radius {
+            if d.bead.1 * tr.sy + d.bead.0 * tr.ky + tr.ty > pic.height() as f32 + 2. * d.radius {
                 continue;
             }
             circle(pic, d.bead, d.radius, &ink, tr);
@@ -186,7 +189,32 @@ impl Mark {
     pub fn draw(&self, pic: &mut Pixmap, origin: Pt) {
         self.render_at(pic, origin, self.age(), self.released.is_none());
     }
+    pub(super) fn draw_with(&self, pic: &mut Pixmap, origin: Pt, view: Pose) {
+        self.render_pose(
+            pic,
+            self.pose.then(view).matrix(origin),
+            self.age(),
+            self.released.is_none(),
+        )
+    }
     pub fn render_at(&self, pic: &mut Pixmap, origin: Pt, age: f32, draft: bool) {
+        self.render_pose(pic, self.pose.matrix(origin), age, draft)
+    }
+    fn render_pose(&self, pic: &mut Pixmap, tr: Transform, age: f32, draft: bool) {
+        if let Some(media) = &self.media {
+            pic.draw_pixmap(
+                0,
+                0,
+                media.frame(age).as_ref(),
+                &PixmapPaint {
+                    quality: FilterQuality::Bilinear,
+                    ..Default::default()
+                },
+                tr,
+                None,
+            );
+            return;
+        }
         let coverage = self.visibility(age) * self.opacity as f32 / 100.;
         let alpha = if self.tool == Tool::Marker {
             100.
@@ -197,7 +225,6 @@ impl Mark {
         if a == 0 {
             return;
         }
-        let tr = Transform::from_translate(-origin.0, -origin.1);
         let mut contours = self.contours();
         let freehand = matches!(self.tool, Tool::Pen | Tool::Marker);
         if self.style == Style::Laser && freehand && self.points.len() > 1 {

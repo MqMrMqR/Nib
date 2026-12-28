@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 mod buttons;
+mod commands;
 mod edge;
 mod ink;
+mod media;
 mod native;
 mod settings;
 mod ui;
@@ -44,21 +46,14 @@ impl Canvas {
             Mode::Board => paper(&mut self.base, monitor(cursor()).1, s),
         }
         ink.settled(&mut self.base, self.origin);
+        if ink.free {
+            ink.handles(&mut self.base, self.origin);
+        }
         if ink.active() && !ink.erasing() {
             self.preview(ink)
         } else {
             self.window.present(&self.base)
         }
-    }
-    fn refresh(&mut self, mode: Mode, ink: &Ink, hidden: bool, s: &Settings) -> Result<()> {
-        self.window.pass_through(mode == Mode::Pointer);
-        if hidden {
-            self.window.hide();
-        } else {
-            self.render(mode, ink, s)?;
-            self.window.show(false);
-        }
-        Ok(())
     }
     fn preview(&mut self, ink: &Ink) -> Result<()> {
         self.frame.data_mut().copy_from_slice(self.base.data());
@@ -80,6 +75,13 @@ struct App {
     settings: Settings,
     hidden: bool,
     dock_open: bool,
+    side: usize,
+    slide: edge::Slide,
+    shift: (i32, i32),
+    before_free: Mode,
+    writer: Option<media::Writer>,
+    notice: Option<(Instant, &'static str)>,
+    keys: commands::CanvasKeys,
     panel_open: bool,
     controls: Panel,
     buttons: buttons::MouseKeys,
@@ -93,7 +95,7 @@ impl App {
     fn create(settings: Settings) -> Result<Self> {
         let design = Design::load()?;
         let ink = Ink::default();
-        let tools = design.dock(&settings, Mode::Pointer, Tool::Pen, &ink, None, false);
+        let tools = design.dock(&settings, Mode::Pointer, Tool::Pen, &ink, None, 3);
         let controls = Panel::default();
         let page = design.panel(&settings, &controls, None, 0.);
         let mut dock = Window::new("Nib · Tools", false, false)?;
@@ -112,7 +114,14 @@ impl App {
             mode: Mode::Pointer,
             tool: Tool::Pen,
             hidden: false,
-            dock_open: true,
+            dock_open: false,
+            side: 3,
+            slide: edge::Slide::default(),
+            shift: (0, 0),
+            before_free: Mode::Draw,
+            writer: None,
+            notice: None,
+            keys: commands::CanvasKeys::default(),
             panel_open: false,
             controls,
             buttons: buttons::MouseKeys::default(),
@@ -126,7 +135,30 @@ impl App {
     fn hover_for(&self, h: HWND) -> Option<Hit> {
         self.hover.filter(|v| v.0 == h).map(|v| v.1)
     }
+    fn show_frame(&mut self, now: Instant) -> Result<()> {
+        let progress = self.slide.step(now);
+        if !self.dock_open && !self.slide.animating() {
+            self.dock.hide();
+            return Ok(());
+        }
+        self.shift = edge::offset(self.side, progress);
+        if progress >= 1. {
+            self.dock.present(&self.tools.image)?;
+        } else {
+            self.dock
+                .present(&self.slide.frame(&self.tools.image, self.side, progress))?;
+        }
+        self.dock.show(false);
+        Ok(())
+    }
     fn draw_dock(&mut self) -> Result<()> {
+        if self.mode == Mode::Pointer || self.panel_open || self.hidden {
+            self.dock_open = false;
+            self.slide = edge::Slide::default();
+            self.dock.hide();
+            return Ok(());
+        }
+        self.slide.set(self.dock_open, Instant::now());
         if self.dock_open {
             self.tools = self.design.dock(
                 &self.settings,
@@ -134,17 +166,13 @@ impl App {
                 self.tool,
                 &self.ink,
                 self.hover_for(self.dock.h),
-                self.hidden,
+                self.side,
             );
-            self.dock.present(&self.tools.image)?;
-            self.dock.show(false);
-        } else {
-            self.dock.hide();
         }
-        Ok(())
+        self.show_frame(Instant::now())
     }
     fn draw_panel(&mut self) -> Result<()> {
-        if self.panel_open {
+        if self.panel_open && !self.panel.minimized() {
             self.page = self.design.panel(
                 &self.settings,
                 &self.controls,
@@ -156,9 +184,30 @@ impl App {
         }
         Ok(())
     }
+    fn draw_ink(&mut self) -> Result<()> {
+        if self.hidden {
+            return Ok(());
+        }
+        self.canvas.render(self.mode, &self.ink, &self.settings)?;
+        if let Some((_, msg)) = self.notice {
+            let r = monitor(cursor()).0;
+            let pos = Pt(
+                ((r.left + r.right) / 2) as f32 - self.canvas.origin.0,
+                (r.top + 95) as f32 - self.canvas.origin.1,
+            );
+            self.design.message(&mut self.canvas.base, pos, msg);
+            self.canvas.window.present(&self.canvas.base)?;
+        }
+        Ok(())
+    }
     fn update(&mut self) -> Result<()> {
-        self.canvas
-            .refresh(self.mode, &self.ink, self.hidden, &self.settings)?;
+        self.canvas.window.pass_through(self.mode == Mode::Pointer);
+        if self.hidden {
+            self.canvas.window.hide();
+        } else {
+            self.draw_ink()?;
+            self.canvas.window.show(false);
+        }
         self.draw_dock()?;
         self.draw_panel()
     }
@@ -213,10 +262,14 @@ impl App {
         }
         self.finish_drag();
         self.mode = Mode::Pointer;
-        escape(self.panel.h, false);
+        self.free(false);
+        self.notice = None;
+        self.input_mode(false);
+        self.panel.restore();
         if !self.panel_open {
             self.panel.center(PANEL, false, cursor());
         }
+        self.hover = None;
         self.panel_open = true;
         self.controls.tab = tab;
         self.controls.replay();
@@ -231,10 +284,16 @@ impl App {
     }
     fn set_timer(&mut self) {
         let active = !self.hidden && self.ink.moving();
-        let preview = self.panel_open && self.controls.active(&self.settings);
-        let ms = if active {
+        let preview =
+            self.panel_open && !self.panel.minimized() && self.controls.active(&self.settings);
+        let ms = if self.slide.animating() {
+            16
+        } else if active {
             32
-        } else if preview || self.settings.auto_hide {
+        } else if preview
+            || self.notice.is_some()
+            || (self.mode != Mode::Pointer && self.settings.auto_hide)
+        {
             45
         } else {
             0
@@ -245,7 +304,7 @@ impl App {
         }
     }
     fn tick(&mut self) -> Result<()> {
-        if self.panel_open && self.controls.active(&self.settings) {
+        if self.panel_open && !self.panel.minimized() && self.controls.active(&self.settings) {
             self.design.preview(
                 &mut self.page,
                 &self.settings,
@@ -254,14 +313,25 @@ impl App {
             );
             self.panel.present(&self.page.image)?;
         }
+        if self
+            .notice
+            .is_some_and(|(start, _)| start.elapsed().as_millis() > 2100)
+            && self.writer.is_none()
+        {
+            self.notice = None;
+            self.draw_ink()?;
+        }
         if !self.hidden {
             let changed = self.ink.expire();
             if changed || self.ink.moving() {
-                self.canvas.render(self.mode, &self.ink, &self.settings)?;
+                self.draw_ink()?;
                 if changed {
                     self.draw_dock()?;
                 }
             }
+        }
+        if self.slide.animating() {
+            self.show_frame(Instant::now())?;
         }
         if self.settings.auto_hide {
             self.check_edge(cursor(), Instant::now())?;
@@ -270,6 +340,11 @@ impl App {
     }
     fn check_edge(&mut self, pt: POINT, now: Instant) -> Result<()> {
         if self.settings.auto_hide
+            && self.mode != Mode::Pointer
+            && !self.panel_open
+            && !self.hidden
+            && !self.ink.dragging()
+            && self.writer.is_none()
             && self.moving.is_none()
             && !self.ink.active()
             && !self.controls.sketching
@@ -280,20 +355,25 @@ impl App {
                 screen.left,
                 screen.top,
             );
-            let inside = edge::over(&self.dock, pt);
+            let inside = edge::over(&self.dock, pt, self.side);
             match self
                 .auto
                 .tick(&self.settings, now, site, inside, self.dock_open)
             {
                 edge::Change::Show(side) => {
                     self.hover = None;
+                    if self.side != side {
+                        self.slide = edge::Slide::default();
+                    }
+                    self.side = side;
                     self.dock_open = true;
                     edge::place(&mut self.dock, pt, side);
                     self.draw_dock()?;
                 }
                 edge::Change::Hide => {
                     self.dock_open = false;
-                    self.dock.hide();
+                    self.hover = None;
+                    self.draw_dock()?;
                 }
                 edge::Change::None => {}
             }
@@ -315,7 +395,21 @@ impl App {
     }
     fn run(&mut self, a: Action) -> Result<()> {
         self.finish_drag();
+        let was_pointer = self.mode == Mode::Pointer;
+        if matches!(a, Action::Pointer | Action::Draw | Action::Ink) {
+            self.free(false);
+        }
         match a {
+            Action::Free => {
+                if self.ink.free {
+                    self.notice = None;
+                    self.mode = self.before_free;
+                    self.free(false);
+                } else {
+                    self.free(true);
+                    self.hint("Free mode    ·    Drag to select    ·    Ctrl + V to paste    ·    P for pencil");
+                }
+            }
             Action::Draw => {
                 self.mode = if self.mode == Mode::Pointer {
                     Mode::Draw
@@ -325,6 +419,7 @@ impl App {
             }
             Action::Pointer => self.mode = Mode::Pointer,
             Action::Board => {
+                self.free(false);
                 self.mode = if self.mode == Mode::Board {
                     Mode::Draw
                 } else {
@@ -339,7 +434,13 @@ impl App {
                 self.hidden = !self.hidden;
             }
             Action::Dock => {
+                if was_pointer {
+                    return Ok(());
+                }
                 self.dock_open = !self.dock_open;
+                if self.dock_open {
+                    edge::place(&mut self.dock, cursor(), self.side);
+                }
                 self.auto.reset();
             }
             Action::Panel => return self.open_panel(Tab::Studio),
@@ -360,8 +461,22 @@ impl App {
         if self.mode != Mode::Pointer {
             self.hidden = false;
             self.close_panel();
+            if was_pointer {
+                self.hover = None;
+                self.auto.reset();
+                self.side = if self.settings.edge == 0 {
+                    self.side
+                } else {
+                    self.settings.edge
+                };
+                self.dock_open = !self.settings.auto_hide;
+                edge::place(&mut self.dock, cursor(), self.side);
+            }
+        } else {
+            self.notice = None;
+            self.auto.reset();
         }
-        escape(self.panel.h, self.mode != Mode::Pointer);
+        self.input_mode(self.mode != Mode::Pointer);
         self.update()
     }
     fn pick(&mut self, hit: Hit) -> Result<()> {
@@ -371,11 +486,32 @@ impl App {
         self.controls.notice.clear();
         match hit {
             Hit::Run(a) => return self.run(a),
+            Hit::Zoom(z) => return self.zoom(z),
+            Hit::Pan => return Ok(()),
+            Hit::Select => {
+                if !self.ink.free {
+                    return self.run(Action::Free);
+                }
+                self.ink.deselect();
+                return self.update();
+            }
+            Hit::Text => return self.start_text(),
+            Hit::InsertImage => return self.open_image(),
+            Hit::Edit(cmd) => return self.edit(cmd),
+            Hit::Keys => return self.open_panel(Tab::CanvasKeys),
+            Hit::Minimize => {
+                self.panel.minimize();
+                return Ok(());
+            }
             Hit::Tool(t) => {
+                self.finish_drag();
+                self.free(false);
+                self.notice = None;
                 self.tool = t;
                 if self.mode == Mode::Pointer {
                     return self.run(Action::Draw);
                 }
+                return self.update();
             }
             Hit::Chalk(n) => {
                 self.settings.shade = n;
@@ -427,14 +563,11 @@ impl App {
             Hit::AutoHide => {
                 self.settings.auto_hide = !self.settings.auto_hide;
                 self.auto.reset();
-                self.dock_open = true;
-                self.dock.center(DOCK, true, cursor());
             }
-            Hit::HideDock => self.dock_open = false,
             Hit::ShowDock => {
-                self.auto.reset();
+                self.run(Action::Draw)?;
                 self.dock_open = true;
-                self.dock.center(DOCK, true, cursor());
+                return self.draw_dock();
             }
             Hit::Edge(n) => {
                 self.settings.edge = n;
@@ -505,9 +638,10 @@ impl App {
         } else {
             return None;
         };
+        let (dx, dy) = if h == self.dock.h { self.shift } else { (0, 0) };
         scene.at(
-            ((p.x - win.x) as f32 / win.scale) as _,
-            ((p.y - win.y) as f32 / win.scale) as _,
+            ((p.x - win.x) as f32 / win.scale) as i32 - dx,
+            ((p.y - win.y) as f32 / win.scale) as i32 - dy,
         )
     }
     fn preview_ink(&mut self) -> Result<()> {
@@ -526,12 +660,34 @@ impl App {
             return Ok(());
         }
         if h == self.canvas.window.h && self.mode != Mode::Pointer {
+            let pan = unsafe { GetAsyncKeyState(VK_SPACE as i32) < 0 };
+            if m.message == WM_LBUTTONDOWN && (self.ink.free || pan) {
+                unsafe {
+                    SetCapture(h);
+                }
+                self.notice = None;
+                self.ink.begin_edit(pt, m.wParam & 12 != 0, pan);
+                return self.update();
+            }
+            if self.ink.dragging() && matches!(m.message, WM_MOUSEMOVE | WM_LBUTTONUP) {
+                self.ink.drag_edit(pt, m.wParam & 4 != 0);
+                if m.message == WM_LBUTTONUP || m.wParam & 1 == 0 {
+                    self.finish_drag();
+                    return self.update();
+                }
+                return self.draw_ink();
+            }
+            let pt = self.ink.view.inverse(pt);
             match m.message {
                 WM_LBUTTONDOWN => {
                     unsafe {
                         SetCapture(h);
                     }
-                    let width = WIDTHS[self.settings.size] as f32 * monitor(pos).1;
+                    if self.notice.take().is_some() {
+                        self.draw_ink()?;
+                    }
+                    let width =
+                        WIDTHS[self.settings.size] as f32 * monitor(pos).1 / self.ink.view.scale;
                     self.ink.start(
                         Mark::new(
                             self.tool,
@@ -556,6 +712,9 @@ impl App {
                     self.ink.drag(pt);
                     self.finish_drag();
                     self.update()?;
+                }
+                WM_MOUSEWHEEL if m.wParam & 8 != 0 => {
+                    return self.zoom(if (m.wParam >> 16) as i16 > 0 { 1 } else { -1 })
                 }
                 WM_RBUTTONUP => return self.run(Action::Pointer),
                 _ => {}
@@ -599,11 +758,13 @@ impl App {
                         return Ok(());
                     }
                     let (work, _) = monitor(pos);
-                    let (win, size) = if hwnd == self.dock.h {
-                        (&mut self.dock, DOCK)
-                    } else {
-                        (&mut self.panel, PANEL)
-                    };
+                    if hwnd == self.dock.h {
+                        let edge = edge::nearest(pos, bounds(pos));
+                        self.side = edge;
+                        edge::place(&mut self.dock, pos, edge);
+                        return self.draw_dock();
+                    }
+                    let (win, size) = (&mut self.panel, PANEL);
                     let x = (pos.x - dx).clamp(
                         work.left,
                         (work.right - (size.0 as f32 * win.scale) as i32).max(work.left),
@@ -675,14 +836,60 @@ impl App {
         Ok(())
     }
     fn reopen(&mut self) -> Result<()> {
-        self.dock_open = true;
-        self.auto.reset();
-        self.dock.center(DOCK, true, cursor());
-        self.run(Action::Pointer)
+        self.open_panel(self.controls.tab)
     }
     fn dispatch(&mut self, m: &MSG) -> Result<()> {
+        if let Some(writer) = &self.writer {
+            if m.hwnd == writer.h {
+                if m.message == WM_KEYDOWN
+                    && (m.wParam == VK_ESCAPE as usize
+                        || (m.wParam == VK_RETURN as usize && key_mods() & 4 == 0))
+                {
+                    return self.end_text(m.wParam == VK_RETURN as usize);
+                }
+                if m.message == WM_KEYDOWN && m.wParam == b'A' as usize && key_mods() == 2 {
+                    unsafe {
+                        SendMessageW(writer.h, 0x00b1, 0, -1);
+                    }
+                    return Ok(());
+                }
+                unsafe {
+                    TranslateMessage(m);
+                    DispatchMessageW(m);
+                }
+                return Ok(());
+            }
+            if matches!(
+                m.message,
+                WM_LBUTTONDOWN
+                    | WM_RBUTTONUP
+                    | buttons::BUTTON
+                    | WM_HOTKEY
+                    | REOPEN
+                    | RESIZE
+                    | TRAY
+                    | TRAY_EVENT
+                    | DISMISS
+            ) {
+                self.end_text(true)?;
+                if m.message == WM_LBUTTONDOWN {
+                    return Ok(());
+                }
+            }
+        }
         match m.message {
-            WM_HOTKEY if m.wParam == ESC as usize => self.run(Action::Pointer)?,
+            WM_HOTKEY if m.wParam == ESC as usize && self.mode != Mode::Pointer => {
+                if self.ink.free || self.ink.active() {
+                    self.run(Action::Pointer)?;
+                } else {
+                    self.run(Action::Free)?;
+                }
+            }
+            WM_HOTKEY if m.wParam >= commands::FIRST => {
+                if let Some(hit) = self.keys.get(m.wParam) {
+                    self.pick(hit)?;
+                }
+            }
             WM_HOTKEY if (1..=SLOTS).contains(&m.wParam) && self.controls.recording.is_none() => {
                 self.run(ACTIONS[(m.wParam - 1) % COUNT])?
             }
@@ -711,7 +918,10 @@ impl App {
             DISMISS => self.run(Action::Pointer)?,
             END_DRAG
                 if unsafe { GetCapture().is_null() }
-                    && (self.ink.active() || self.moving.is_some() || self.controls.sketching) =>
+                    && (self.ink.active()
+                        || self.ink.dragging()
+                        || self.moving.is_some()
+                        || self.controls.sketching) =>
             {
                 self.finish_drag();
                 self.update()?;
@@ -736,11 +946,12 @@ impl App {
                     self.draw_panel()?;
                 }
             }
-            TRAY => match m.lParam as u32 {
-                WM_LBUTTONUP => self.reopen()?,
-                WM_RBUTTONUP => match menu(self.panel.h) {
+            RESTORED if self.panel_open && !self.panel.minimized() => self.draw_panel()?,
+            TRAY | TRAY_EVENT => match m.lParam as u32 & 0xffff {
+                WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_SELECT | NIN_KEYSELECT => self.reopen()?,
+                WM_RBUTTONUP | WM_CONTEXTMENU => match menu(self.panel.h) {
                     1 => self.reopen()?,
-                    2 => self.open_panel(Tab::Studio)?,
+                    2 => self.run(Action::Free)?,
                     3 => {
                         self.mode = Mode::Pointer;
                         self.run(Action::Draw)?;
@@ -801,7 +1012,7 @@ impl Drop for App {
         self.buttons.stop();
         tray(self.panel.h, false);
         release(self.panel.h);
-        escape(self.panel.h, false);
+        self.input_mode(false);
     }
 }
 
@@ -820,5 +1031,7 @@ fn main() {
         alert(&e);
     }
 }
+#[cfg(test)]
+mod clipboard_test;
 #[cfg(test)]
 mod windows_test;

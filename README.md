@@ -5,7 +5,7 @@
 **Windows 10 & 11 · x64 · Rust · Win32**
 
 Press **Ctrl + Button 4** to draw on your live desktop. Press it again to click through your drawing.
-Scroll the page, type in your editor or pause a video while your ink stays on screen.
+Press **Button 5** to select, move or resize. Paste an image with **Ctrl + V** and draw over it.
 
 <a href="https://github.com/MqMrMqR/Nib/releases/latest/download/Nib-Setup-x64.msi"><img src="Preview/Install.svg" alt="Windows installer" height="54"></a>
 &nbsp;
@@ -23,18 +23,40 @@ Scroll the page, type in your editor or pause a video while your ink stays on sc
 
 ## Draw on your screen
 
-1. Install Nib or run **Nib.exe** directly. If you already have an older version running, right-click its tray icon and choose **Quit Nib** first. Quitting discards unsaved ink.
+1. Install Nib or run **Nib.exe** directly. If you already have an older version running, open its control center with **Ctrl + Alt + Shift + K** and choose **Quit Nib** first. Quitting discards unsaved ink.
 2. Sketch in **Ink studio** to try a style. Right-click any color to replace it. Select **Draw on screen** to start.
-3. Press **Ctrl + Button 4** (the Back button on your mouse) to switch between drawing and using your apps. **Esc** or a right-click on the drawing surface also returns to the pointer.
+3. Press **Ctrl + Button 4** (the Back button on your mouse) to switch between drawing and using your apps. Right-click anywhere on the canvas to use the pointer.
 4. Click the **bin** to clear the screen. One **Undo** restores the drawing. Ink stays pinned to the screen if the document underneath scrolls.
 
 ![Tool shelf with pens, shapes, editable colors, width and style controls](Preview/Tools.png)
 
-Drag the dots on the left to move the shelf. Choose the pen, translucent highlighter, line, arrow, rectangle, ellipse or stroke eraser. Scroll on the shelf to cycle through six widths. The style button changes the ink for the next stroke.
+Drag the dotted grip to dock the toolbar at the nearest screen edge. Choose the pen, translucent highlighter, line, arrow, rectangle, ellipse or stroke eraser. Scroll on the shelf to cycle through six widths. The style button changes the ink for the next stroke.
+
+## Free mode
+
+Press **Button 5** (Forward) from the desktop, drawing mode or the chalkboard. Press it again to return to where you started. While drawing, **V**, **S** or **Esc** switches to selection. **P** or **B** returns to the pencil.
+
+![Free mode with a selected object and a duplicate shortcut](Preview/Free.png)
+
+- **Paste** an image or text with **Ctrl + V**. Nib switches to Free mode and selects the new object. **G** opens a file picker for PNG, JPEG, BMP and animated GIF files. **T** creates text or edits a selected text object. Enter places the text and Shift + Enter inserts a line break.
+- **Select** an object or drag a box across several. Shift-click to add or remove objects. Drag to move, pull a corner to scale proportionally or drag the round handle above to rotate. Hold Shift to snap rotation to 15° steps.
+- **Edit** with **Ctrl + C / X / V**, duplicate with **Ctrl + D**, or delete with **Backspace** or **Delete**. Nib copies a transparent image for other apps and keeps an editable copy in memory while the clipboard is unchanged.
+- **Arrange** with **Ctrl + G** to group, **Ctrl + Shift + G** to ungroup and **Ctrl + ] / [** to move to the front or back. Arrow keys nudge by one pixel. Hold Shift for ten.
+- **Navigate** with **Space + drag** and **Ctrl + plus / minus**. **Ctrl + 0** resets the view. Only the Nib canvas moves.
+- **Undo** with **Ctrl + Z**. Redo with **Ctrl + Shift + Z** or **Ctrl + Y**. Each drag counts as a single edit.
+
+Press **Ctrl + /** to open the canvas key reference. These keys are active while drawing or editing. Switching to the pointer releases them to your apps.
+
+<details>
+<summary>View canvas shortcuts</summary>
+
+![Canvas key reference](Preview/CanvasKeys.png)
+
+</details>
 
 ## Ink studio
 
-Open the sliders on the shelf or press **Ctrl + Alt + Shift + K**. Draw a test stroke in the preview, then try the eight styles on your own handwriting. Change smoothing, opacity, timing and drip speed. Turn off **Open studio on launch** to start with just the shelf.
+Open the sliders on the shelf or press **Ctrl + Alt + Shift + K**. Draw a test stroke in the preview, then try the eight styles on your own handwriting. Change smoothing, opacity, timing and drip speed. Turn off **Open studio on launch** to start in the tray. Use **–** to minimize to the taskbar, or **×** to hide in the tray. A single click on the tray icon restores the control center. Right-click for commands and Quit.
 
 ![Ink studio with the liquid brush and its live preview](Preview/Studio.png)
 
@@ -55,17 +77,18 @@ The timing control ranges from **1 to 30 seconds**. It sets the lifetime for Fad
 
 ## Shortcuts
 
-Each action has two independent slots. Choose a slot, hold any modifiers and press a key or mouse button. **Backspace** clears it and **Esc** cancels. You can keep both a keyboard and a mouse binding for the same action.
+Each global action has two independent slots. Choose a slot, hold any modifiers and press a key or mouse button. **Backspace** clears it and **Esc** cancels. You can keep both a keyboard and a mouse binding for the same action.
 
 ![Primary and alternate shortcuts including Ctrl + Button 4](Preview/Shortcuts.png)
 
-**Button 3** is middle, **Button 4** is Back and **Button 5** is Forward. The default mouse shortcut consumes Ctrl + Button 4 while leaving an unmodified Back click alone. If your mouse software remaps its buttons, bind the actual input it sends.
+**Button 3** is middle, **Button 4** is Back and **Button 5** is Forward. Nib uses **Ctrl + Button 4** and **Button 5** by default. Clear the alternate Free mode slot to give Forward back to your browser. If your mouse software remaps its buttons, bind the actual input it sends.
 
 For the default keyboard shortcuts, hold **Ctrl + Alt + Shift** and press one letter.
 
 | Key | Action |
 | :--: | --- |
 | **D** | Toggle drawing |
+| **G** | Toggle Free mode |
 | **P** | Return to the pointer |
 | **B** | Add or remove the chalkboard behind your ink |
 | **C** | Clear all ink |
@@ -77,7 +100,7 @@ For the default keyboard shortcuts, hold **Ctrl + Alt + Shift** and press one le
 | **N** | Next color |
 | **W** | Next stroke width |
 
-Letters and top-row numbers require Ctrl or Alt. You can assign a function key such as **F8** on its own. F12 is reserved. Duplicate or unavailable bindings leave the previous shortcuts in place.
+For global bindings, letters and top-row numbers require Ctrl or Alt. You can assign a function key such as **F8** on its own. F12 is reserved. Duplicate or unavailable bindings leave the previous shortcuts in place.
 
 ## Auto Hide and chalkboard
 
@@ -86,9 +109,11 @@ Letters and top-row numbers require Ctrl or Alt. You can assign a function key s
   <a href="Preview/Board.png"><img width="48%" src="Preview/Board.png" alt="Four chalkboard backgrounds and a dot grid toggle"></a>
 </p>
 
-**Toolbar → Auto Hide** lets you bring back the shelf from any screen edge or just one you choose. Move to the edge of the display and pause briefly. Set the reveal and hide delays separately. The shelf stays available while you use it. Left-click the Nib tray icon to recover it manually.
+**Toolbar → Auto Hide** lets you bring back the shelf from any screen edge or just one you choose. Move to the edge of the display and pause briefly. Set the reveal and hide delays separately. The toolbar slides in and out only while drawing or editing. It sits horizontally at the top or bottom and vertically at the sides, with tool names facing into the display. The pointer and control center always hide it.
 
-**Chalkboard** gives you Evergreen, Midnight, Graphite and Ivory backgrounds with an optional dot grid. The board and desktop share the same drawing. Press Esc to return to the pointer.
+[Top edge](Preview/Top.png) · [Left edge](Preview/Left.png) · [Right edge](Preview/Right.png)
+
+**Chalkboard** gives you Evergreen, Midnight, Graphite and Ivory backgrounds with an optional dot grid. The board and desktop share the same drawing. Right-click to return to the pointer.
 
 ## What stays local
 
@@ -96,7 +121,7 @@ Ink and up to 128 undo steps stay in memory until you quit. Both packages share 
 
 Mouse shortcuts use a Windows mouse hook while assigned or being recorded. Only middle and side button combinations are matched. Nib does not log input. The per-user installer and portable executable are unsigned.
 
-The board covers the virtual desktop, including additional displays. Your foreground app can still receive keystrokes. Exclusive fullscreen and protected Windows surfaces may cover overlays. Use windowed or borderless mode when presenting.
+The board covers the virtual desktop, including additional displays. Keys outside the canvas shortcuts can still reach the foreground app. Exclusive fullscreen and protected Windows surfaces may cover overlays. Use windowed or borderless mode when presenting.
 
 ## Build
 
@@ -126,6 +151,10 @@ cargo test --locked --release windows_test -- --ignored --test-threads=1
 | File | Purpose |
 | --- | --- |
 | [ink.rs](src/ink.rs) | Stroke geometry, marker opacity, erasing and undo history |
+| [editor.rs](src/editor.rs) | Selection, transforms, grouping and layers |
+| [commands.rs](src/commands.rs) | Canvas shortcuts and mode switching |
+| [media.rs](src/media.rs) | Windows clipboard, image files, GIFs and text entry |
+| [dock.rs](src/dock.rs) | Horizontal and vertical drawing and selection controls |
 | [native.rs](src/native.rs) | Win32 layered windows, DPI, tray menu and global hotkeys |
 | [effects.rs](src/effects.rs) | Animated ink, glow, gradients and liquid motion |
 | [buttons.rs](src/buttons.rs) | Side and middle mouse shortcuts |
