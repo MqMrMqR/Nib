@@ -8,8 +8,11 @@ const CREAM: u32 = 0xfff9e9;
 const YELLOW: u32 = 0xffd562;
 const MINT: u32 = 0x87e8c3;
 const QUIET: u32 = 0x527066;
-pub const DOCK: (i32, i32) = (892, 112);
-pub const PANEL: (i32, i32) = (544, 580);
+pub const DOCK: (i32, i32) = (978, 112);
+pub const PANEL: (i32, i32) = (970, 660);
+#[path = "panel.rs"]
+mod panel;
+pub use panel::{Adjust, Panel, Tab, PAD};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -26,7 +29,21 @@ pub enum Hit {
     Size,
     Move,
     Guide,
-    Keys,
+    Tab(Tab),
+    SetStyle(Style),
+    SetWidth(usize),
+    Tune(Adjust, i32),
+    AutoHide,
+    Launch,
+    ResetPalette,
+    Edge(usize),
+    Paper(usize),
+    Grid,
+    Smooth,
+    Sample,
+    Replay,
+    HideDock,
+    ShowDock,
     Close,
     Quit,
     Record(usize),
@@ -253,14 +270,14 @@ impl Design {
         let mut p = Scene::new(DOCK, hover);
         for i in 0..6 {
             p.fill(
-                [8 - i, 43 - i, 876 + 2 * i, 60 + 2 * i],
+                [8 - i, 43 - i, 962 + 2 * i, 60 + 2 * i],
                 19 + i,
                 0x071710,
                 18,
             );
         }
-        p.rect([8, 39, 876, 60], 19, 0x50796a);
-        p.rect([9, 40, 874, 58], 18, 0x102f29);
+        p.rect([8, 39, 962, 60], 19, 0x50796a);
+        p.rect([9, 40, 960, 58], 18, 0x102f29);
         p.area(Hit::Move, [10, 40, 26, 58]);
         for x in [19, 25] {
             for y in [63, 69, 75] {
@@ -292,7 +309,7 @@ impl Design {
                 if p.area(hit, [x, 49, 36, 40]) {
                     p.rect([x, 50, 36, 38], 10, 0x305349);
                     let label = if let Hit::Run(a) = hit {
-                        format!("{}    {}", name, s.keys[a as usize].label())
+                        format!("{}    {}", name, s.label(a as usize))
                     } else {
                         name.to_owned()
                     };
@@ -335,7 +352,7 @@ impl Design {
             (Hit::Run(Action::Redo), "Redo"),
             (Hit::Run(Action::Clear), "Clear all"),
             (Hit::Run(Action::Board), "Chalkboard"),
-            (Hit::Guide, "Guide and shortcuts"),
+            (Hit::Guide, "Control center"),
             (Hit::Run(Action::Dock), "Hide toolbar"),
         ]
         .iter()
@@ -348,17 +365,28 @@ impl Design {
             };
             button(
                 &mut p,
-                649 + i as i32 * 38,
+                735 + i as i32 * 38,
                 *hit,
                 mode == Mode::Board && i == 3,
                 enabled,
                 label,
             );
         }
+        let switch_style = Hit::Run(Action::Style);
+        let over = p.area(switch_style, [648, 49, 78, 40]);
+        p.rect(
+            [648, 50, 78, 38],
+            11,
+            if over { 0x426454 } else { 0x23493e },
+        );
+        p.center(&self.bold, 687, 74, 14., s.style.name(), MINT);
+        if over {
+            tip = Some((688, format!("Next ink style    {}", s.label(9))));
+        }
         for x in [411, 641] {
             p.rect([x, 54, 1, 30], 0, 0x416056);
         }
-        for (i, &color) in PALETTE.iter().enumerate() {
+        for (i, &color) in s.palette.iter().enumerate() {
             let x = 422 + i as i32 * 22;
             let hot = p.area(Hit::Chalk(i), [x - 2, 44, 22, 51]);
             let y = if i == s.shade {
@@ -368,7 +396,9 @@ impl Design {
             } else {
                 60
             };
-            if hot {
+            if hot && color != PALETTE[i] {
+                tip = Some((x + 9, format!("#{color:06X}")));
+            } else if hot {
                 tip = Some((
                     x + 9,
                     [
@@ -405,199 +435,20 @@ impl Design {
                     } else {
                         "Use pointer"
                     },
-                    s.keys[0].label()
+                    s.label(0)
                 ),
             ));
         } else if hover == Some(Hit::Move) {
             tip = Some((100, "Drag toolbar".into()));
         }
         if hidden && tip.is_none() {
-            tip = Some((105, format!("Ink hidden    {}", s.keys[6].label())));
+            tip = Some((105, format!("Ink hidden    {}", s.label(6))));
         }
         if let Some((center, text)) = tip {
             let w = text_width(&self.bold, &text, 13.) + 28;
             let x = (center - w / 2).clamp(8, DOCK.0 - w - 8);
             p.rect([x, 2, w, 30], 10, FOREST);
             p.label(&self.bold, x + 14, 22, 13., &text, CREAM);
-        }
-        p
-    }
-
-    pub fn panel(
-        &self,
-        s: &Settings,
-        keys: bool,
-        recording: Option<usize>,
-        hover: Option<Hit>,
-        notice: &str,
-    ) -> Scene {
-        let mut p = Scene::new(PANEL, hover);
-        p.rect([0, 0, 544, 580], 23, 0x84978a);
-        p.rect([1, 1, 542, 578], 22, CREAM);
-        p.area(Hit::Move, [2, 2, 540, 58]);
-        p.label(&self.bold, 24, 39, 23., "Nib", FOREST);
-        p.rect([25, 44, 31, 3], 1, YELLOW);
-        for (hit, x, w, label, on) in [
-            (Hit::Guide, 155, 106, "Quick start", !keys),
-            (Hit::Keys, 265, 106, "Shortcuts", keys),
-        ] {
-            let hot = p.area(hit, [x, 14, w, 36]);
-            if on || hot {
-                p.rect([x, 14, w, 36], 18, if on { FOREST } else { 0xecebdc });
-            }
-            p.center(
-                &self.bold,
-                x + w / 2,
-                37,
-                14.,
-                label,
-                if on { CREAM } else { FOREST },
-            );
-        }
-        if p.area(Hit::Close, [492, 14, 36, 36]) {
-            p.rect([492, 14, 36, 36], 18, 0xebe9d9);
-        }
-        p.icon(498, 20, Hit::Close, FOREST);
-        if keys {
-            p.label(&self.bold, 26, 95, 24., "Keyboard shortcuts", FOREST);
-            p.label(
-                &self.body,
-                26,
-                121,
-                14.,
-                "Select a shortcut, then press the keys. Esc cancels.",
-                QUIET,
-            );
-            for (i, key) in s.keys.iter().enumerate() {
-                let y = 143 + i as i32 * 44;
-                let hot = p.area(Hit::Record(i), [22, y, 500, 44]);
-                let active = recording == Some(i);
-                if hot {
-                    p.rect([22, y, 500, 44], 9, 0xf2efdf);
-                }
-                p.label(&self.bold, 34, y + 27, 15., LABELS[i], FOREST);
-                p.rect(
-                    [286, y + 5, 225, 34],
-                    8,
-                    if active { YELLOW } else { 0xe3ebdc },
-                );
-                p.center(
-                    &self.bold,
-                    398,
-                    y + 27,
-                    14.,
-                    if active {
-                        "Press keys…".into()
-                    } else {
-                        key.label()
-                    }
-                    .as_str(),
-                    FOREST,
-                );
-            }
-            p.label(
-                &self.body,
-                26,
-                516,
-                13.,
-                if notice.is_empty() {
-                    "Use Ctrl or Alt with letters or numbers, or a function key except F12."
-                } else {
-                    notice
-                },
-                if notice.is_empty() { QUIET } else { 0xa63724 },
-            );
-            for (hit, x, w, label) in [
-                (Hit::Reset, 24, 158, "Restore defaults"),
-                (Hit::Close, 396, 124, "Done"),
-            ] {
-                let hot = p.area(hit, [x, 530, w, 36]);
-                p.rect(
-                    [x, 530, w, 36],
-                    12,
-                    if hot {
-                        YELLOW
-                    } else if hit == Hit::Close {
-                        FOREST
-                    } else {
-                        0xf0ebd9
-                    },
-                );
-                p.center(
-                    &self.bold,
-                    x + w / 2,
-                    553,
-                    14.,
-                    label,
-                    if !hot && hit == Hit::Close {
-                        CREAM
-                    } else {
-                        FOREST
-                    },
-                );
-            }
-        } else {
-            let paint = PixmapPaint {
-                quality: FilterQuality::Bilinear,
-                ..Default::default()
-            };
-            p.image.draw_pixmap(
-                0,
-                0,
-                self.cover.as_ref(),
-                &paint,
-                Transform::from_row(0.5, 0., 0., 0.5, 20., 64.),
-                None,
-            );
-            p.label(&self.bold, 24, 324, 22., "Keep the desktop live", FOREST);
-            p.label(
-                &self.body,
-                24,
-                348,
-                14.,
-                "Pick a tool to draw. Right-click or press Esc to use your apps again.",
-                QUIET,
-            );
-            for (row, (i, text)) in [
-                (0, "Draw on screen"),
-                (1, "Click through the ink"),
-                (5, "Clear all ink"),
-            ]
-            .iter()
-            .enumerate()
-            {
-                let y = 363 + row as i32 * 38;
-                p.label(&self.bold, 25, y + 22, 15., text, FOREST);
-                p.rect([314, y, 205, 31], 9, 0xe5eddf);
-                p.center(&self.bold, 416, y + 21, 14., &s.keys[*i].label(), FOREST);
-            }
-            for (hit, x, bg, text) in [
-                (Hit::Start, 24, YELLOW, "Draw on screen"),
-                (Hit::Practice, 278, FOREST, "Open chalkboard"),
-            ] {
-                let hot = p.area(hit, [x, 484, 242, 46]);
-                p.rect([x, 484, 242, 46], 14, if hot { MINT } else { bg });
-                p.center(
-                    &self.bold,
-                    x + 121,
-                    513,
-                    16.,
-                    text,
-                    if bg == FOREST && !hot { CREAM } else { FOREST },
-                );
-            }
-            if p.area(Hit::Quit, [441, 536, 81, 36]) {
-                p.rect([441, 536, 81, 36], 12, 0xf6e4d6);
-            }
-            p.label(
-                &self.body,
-                26,
-                559,
-                13.,
-                "Nib  1.0     •     Ink stays in memory until you quit.",
-                QUIET,
-            );
-            p.center(&self.bold, 482, 559, 13., "Quit Nib", 0x93422d);
         }
         p
     }
@@ -622,14 +473,27 @@ mod tests {
         let d = Design::load().unwrap();
         let s = Settings::default();
         std::fs::create_dir_all("Preview").unwrap();
-        for keys in [false, true] {
-            d.panel(&s, keys, None, None, "")
+        for (tab, name) in [
+            (Tab::Studio, "Studio"),
+            (Tab::Shortcuts, "Shortcuts"),
+            (Tab::Toolbar, "AutoHide"),
+            (Tab::Canvas, "Board"),
+            (Tab::Guide, "Guide"),
+        ] {
+            let prefs = Settings {
+                style: Style::Liquid,
+                shade: 1,
+                size: 2,
+                auto_hide: true,
+                ..s.clone()
+            };
+            let state = Panel {
+                tab,
+                ..Default::default()
+            };
+            d.panel(&prefs, &state, None, 1.45)
                 .image
-                .save_png(if keys {
-                    "Preview/Shortcuts.png"
-                } else {
-                    "Preview/Guide.png"
-                })
+                .save_png(format!("Preview/{name}.png"))
                 .unwrap();
         }
         d.dock(

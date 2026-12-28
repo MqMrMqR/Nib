@@ -36,7 +36,65 @@ fn win32_live_overlay() {
         .unwrap();
     };
     assert_eq!(hit(), background.h);
-    assert_eq!(bind(app.panel.h, &app.settings.keys), None);
+    if let Some(i) = bind(app.panel.h, &app.settings.keys) {
+        // Other applications (including another desktop session) can own the defaults.
+        // Verify the conflict and retry with explicitly distinct test bindings.
+        app.restore_keys();
+        assert!(app.controls.notice.contains(&app.settings.keys[i].label()));
+        for (n, b) in app.settings.keys[..COUNT].iter_mut().enumerate() {
+            b.key = 124 + n as u32;
+        }
+        assert_eq!(bind(app.panel.h, &app.settings.keys), None);
+    }
+    assert!(app.buttons.configure(app.panel.h, app.settings.keys, false));
+    app.settings.auto_hide = true;
+    app.settings.reveal = 0;
+    app.settings.edge = 1;
+    app.dock_open = false;
+    let now = Instant::now();
+    let screen = bounds(POINT { x: 0, y: 0 });
+    app.check_edge(
+        POINT {
+            x: screen.right / 2,
+            y: screen.top,
+        },
+        now,
+    )
+    .unwrap();
+    assert!(app.dock_open && unsafe { IsWindowVisible(app.dock.h) } != 0);
+    app.check_edge(
+        POINT {
+            x: screen.right / 2,
+            y: screen.bottom / 2,
+        },
+        now + std::time::Duration::from_secs(2),
+    )
+    .unwrap();
+    assert!(!app.dock_open);
+    app.settings.auto_hide = false;
+    app.reopen().unwrap();
+    let toggle = MSG {
+        hwnd: app.panel.h,
+        message: buttons::BUTTON,
+        wParam: 5,
+        lParam: 2,
+        ..Default::default()
+    };
+    app.dispatch(&toggle).unwrap();
+    assert_eq!(app.mode, Mode::Draw);
+    assert_eq!(hit(), handle);
+    app.dispatch(&toggle).unwrap();
+    assert_eq!(app.mode, Mode::Pointer);
+    assert_eq!(hit(), background.h);
+    app.dispatch(&MSG {
+        hwnd: app.panel.h,
+        message: buttons::BUTTON,
+        wParam: 5,
+        lParam: 0,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(app.mode, Mode::Pointer);
     hotkey(&mut app, Action::Draw);
     assert_eq!(hit(), handle);
     assert_eq!(
@@ -83,6 +141,21 @@ fn win32_live_overlay() {
     assert_eq!(unsafe { IsWindowVisible(handle) }, 0);
     hotkey(&mut app, Action::Ink);
     assert_eq!(pixel(&app), 255);
+    app.settings.style = Style::Fade;
+    app.settings.lifetime = 0;
+    hotkey(&mut app, Action::Clear);
+    hotkey(&mut app, Action::Draw);
+    mouse(&mut app, WM_LBUTTONDOWN, 60);
+    mouse(&mut app, WM_LBUTTONUP, 180);
+    hotkey(&mut app, Action::Pointer);
+    app.set_timer();
+    assert_eq!(app.timer_ms, 32);
+    assert_eq!(pixel(&app), 255);
+    std::thread::sleep(std::time::Duration::from_millis(1040));
+    app.tick().unwrap();
+    app.set_timer();
+    assert_eq!(pixel(&app), 0);
+    assert_eq!(app.timer_ms, 0);
     hotkey(&mut app, Action::Dock);
     assert_eq!(unsafe { IsWindowVisible(app.dock.h) }, 0);
     app.reopen().unwrap();
@@ -134,6 +207,10 @@ fn packaged_app_message_loop() {
         assert_eq!(pid, child.id());
         let through = || GetWindowLongW(canvas, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0;
         assert!(through());
+        for expected in [false, true] {
+            PostMessageW(panel, buttons::BUTTON, 5, 2);
+            assert!(wait_for(&|| through() == expected));
+        }
         PostMessageW(panel, WM_HOTKEY, 1, 0);
         assert!(wait_for(&|| !through() && IsWindowVisible(panel) == 0));
         PostMessageW(panel, WM_HOTKEY, ESC as usize, 0);

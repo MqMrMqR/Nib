@@ -1,5 +1,5 @@
 use crate::ink::{PALETTE, WIDTHS};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::PathBuf};
 
 #[repr(usize)]
@@ -13,8 +13,14 @@ pub enum Action {
     Clear,
     Ink,
     Dock,
+    Panel,
+    Style,
+    Color,
+    Width,
 }
-pub const ACTIONS: [Action; 8] = [
+pub const COUNT: usize = 12;
+pub const SLOTS: usize = 2 * COUNT;
+pub const ACTIONS: [Action; COUNT] = [
     Action::Draw,
     Action::Pointer,
     Action::Board,
@@ -23,28 +29,41 @@ pub const ACTIONS: [Action; 8] = [
     Action::Clear,
     Action::Ink,
     Action::Dock,
+    Action::Panel,
+    Action::Style,
+    Action::Color,
+    Action::Width,
 ];
-pub const LABELS: [&str; 8] = [
+pub const LABELS: [&str; COUNT] = [
     "Toggle drawing",
     "Use pointer",
     "Toggle chalkboard",
     "Undo",
     "Redo",
     "Clear all ink",
-    "Hide or show ink",
-    "Hide or show toolbar",
+    "Show or hide ink",
+    "Show or hide toolbar",
+    "Control center",
+    "Next ink style",
+    "Next color",
+    "Next width",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub mods: u32,
     pub key: u32,
 }
 impl Binding {
+    pub fn mouse(self) -> bool {
+        matches!(self.key, 4..=6)
+    }
     pub fn valid(self) -> bool {
         self.mods <= 7
-            && (matches!(self.key,112..=122|124..=135)
-                || (self.mods & 3 != 0 && matches!(self.key,48..=57|65..=90)))
+            && (self == Self::default()
+                || self.mouse()
+                || matches!(self.key,112..=122|124..=135|33..=36|45|46|96..=105)
+                || (self.mods & 3 != 0 && matches!(self.key,48..=57|65..=90|32|37..=40)))
     }
     pub fn label(self) -> String {
         let mut parts = vec![];
@@ -57,46 +76,169 @@ impl Binding {
         if self.mods & 4 != 0 {
             parts.push("Shift");
         }
-        let key = if self.key >= 112 {
-            format!("F{}", self.key - 111)
-        } else {
-            (self.key as u8 as char).to_string()
+        let key = match self.key {
+            0 => return "Unassigned".into(),
+            4..=6 => format!("Button {}", self.key - 1),
+            32 => "Space".into(),
+            33 => "Page Up".into(),
+            34 => "Page Down".into(),
+            35 => "End".into(),
+            36 => "Home".into(),
+            37..=40 => ["Left", "Up", "Right", "Down"][self.key as usize - 37].into(),
+            45 => "Insert".into(),
+            46 => "Delete".into(),
+            96..=105 => format!("Num {}", self.key - 96),
+            112..=135 => format!("F{}", self.key - 111),
+            _ => (self.key as u8 as char).to_string(),
         };
         parts.push(&key);
         parts.join(" + ")
     }
 }
+fn defaults() -> [Binding; SLOTS] {
+    let mut keys = [Binding::default(); SLOTS];
+    for (i, &key) in b"DPBZYCVTKINW".iter().enumerate() {
+        keys[i] = Binding {
+            mods: 7,
+            key: key as u32,
+        };
+    }
+    keys[COUNT] = Binding { mods: 2, key: 5 };
+    keys
+}
+fn load_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[Binding; SLOTS], D::Error> {
+    let raw = Vec::<Binding>::deserialize(deserializer)?;
+    if raw.len() == 8 {
+        let mut keys = defaults();
+        keys[..8].copy_from_slice(&raw);
+        for i in 8..COUNT {
+            if keys[..i].contains(&keys[i]) {
+                keys[i] = Binding::default();
+            }
+        }
+        Ok(keys)
+    } else {
+        raw.try_into()
+            .map_err(|_| serde::de::Error::custom("Invalid shortcut count"))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Style {
+    #[default]
+    Solid,
+    Fade,
+    Liquid,
+    Neon,
+    Prism,
+    Chalk,
+    Pulse,
+    Laser,
+}
+pub const STYLES: [Style; 8] = [
+    Style::Solid,
+    Style::Fade,
+    Style::Liquid,
+    Style::Neon,
+    Style::Prism,
+    Style::Chalk,
+    Style::Pulse,
+    Style::Laser,
+];
+impl Style {
+    pub fn name(self) -> &'static str {
+        [
+            "Solid", "Fade", "Liquid", "Neon", "Prism", "Chalk", "Pulse", "Laser",
+        ][self as usize]
+    }
+    pub fn hint(self) -> &'static str {
+        [
+            "A crisp line that stays until you erase it.",
+            "Holds briefly, then fades to transparent.",
+            "Wet paint runs down and leaves trails.",
+            "Bright cores with a soft colored glow.",
+            "A full spectrum along each stroke.",
+            "Grainy edges and scattered chalk dust.",
+            "Fades out and returns on a loop.",
+            "A bright tail follows the tip and vanishes.",
+        ][self as usize]
+    }
+}
+pub const TIMES: [u8; 8] = [1, 2, 3, 5, 8, 12, 20, 30];
+pub const SPEEDS: [f32; 5] = [0.45, 0.7, 1., 1.5, 2.2];
+pub const REVEAL: [u64; 5] = [0, 100, 200, 400, 700];
+pub const HIDE: [u64; 5] = [350, 700, 1200, 2000, 3500];
+pub const EDGES: [&str; 5] = ["Any edge", "Top", "Right", "Bottom", "Left"];
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub keys: [Binding; 8],
+    #[serde(deserialize_with = "load_keys")]
+    pub keys: [Binding; SLOTS],
     pub shade: usize,
+    pub palette: [u32; 8],
+    pub studio_on_launch: bool,
     pub size: usize,
     pub welcome: bool,
+    pub style: Style,
+    pub opacity: u8,
+    pub lifetime: usize,
+    pub speed: usize,
+    pub auto_hide: bool,
+    pub edge: usize,
+    pub reveal: usize,
+    pub hide: usize,
+    pub board_paper: usize,
+    pub grid: bool,
+    pub smooth: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            keys: (*b"DPBZYCVT").map(|key| Binding {
-                mods: 7,
-                key: key as u32,
-            }),
+            keys: defaults(),
             shade: 0,
+            palette: PALETTE,
+            studio_on_launch: true,
             size: 1,
             welcome: true,
+            style: Style::Solid,
+            opacity: 100,
+            lifetime: 3,
+            speed: 2,
+            auto_hide: false,
+            edge: 0,
+            reveal: 1,
+            hide: 2,
+            board_paper: 0,
+            grid: true,
+            smooth: true,
         }
     }
 }
 impl Settings {
     pub fn valid(&self) -> bool {
         self.shade < PALETTE.len()
+            && self.palette.iter().all(|&c| c <= 0xffffff)
             && self.size < WIDTHS.len()
+            && (10..=100).contains(&self.opacity)
+            && self.lifetime < TIMES.len()
+            && self.speed < SPEEDS.len()
+            && self.edge < EDGES.len()
+            && self.reveal < REVEAL.len()
+            && self.hide < HIDE.len()
+            && self.board_paper < 4
             && self
                 .keys
                 .iter()
                 .enumerate()
-                .all(|(i, k)| k.valid() && !self.keys[..i].contains(k))
+                .all(|(i, k)| k.valid() && (k.key == 0 || !self.keys[..i].contains(k)))
+    }
+    pub fn label(&self, n: usize) -> String {
+        if self.keys[n].key == 0 {
+            self.keys[n + COUNT].label()
+        } else {
+            self.keys[n].label()
+        }
     }
     fn location() -> Option<PathBuf> {
         Some(
@@ -130,7 +272,8 @@ mod tests {
         let mut s = Settings::default();
         assert!(s.valid());
         assert_eq!(s.keys[0].label(), "Ctrl + Alt + Shift + D");
-        s.keys[0] = s.keys[1];
+        assert_eq!(s.keys[COUNT].label(), "Ctrl + Button 4");
+        s.keys[0] = s.keys[COUNT];
         assert!(!s.valid());
         s.keys[0] = Binding { key: 65, mods: 4 };
         assert!(!s.valid());
@@ -138,5 +281,17 @@ mod tests {
         assert!(s.valid());
         s.keys[0].key = 123;
         assert!(!s.valid());
+    }
+    #[test]
+    fn settings_upgrade_preserves_custom_keys() {
+        let mut old = defaults()[..8].to_vec();
+        old[0] = defaults()[8];
+        let s: Settings = serde_json::from_value(serde_json::json!({"keys":old,"size":4})).unwrap();
+        assert!(s.valid());
+        assert_eq!(s.keys[8].key, 0);
+        assert_eq!(s.keys[0], old[0]);
+        assert_eq!(s.size, 4);
+        let copy: Settings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(s.keys, copy.keys);
     }
 }

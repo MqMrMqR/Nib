@@ -1,28 +1,34 @@
-# Nib for Windows
+# Nib 1.1 for Windows
 
-Run Nib.exe and choose **Draw on screen**. Right-click anywhere on the drawing surface or press Esc to use your desktop again. The ink stays pinned to the screen as you scroll, switch apps and type.
+Launch **Nib.exe**. Press **Ctrl + Button 4** (the Back button on your mouse) to draw on the desktop. Press it again, right-click the drawing surface or press Esc to click through your ink. The keyboard stays with the foreground app. Your drawing stays at the same screen coordinates when you switch apps or scroll.
 
-## Shortcuts
+## Control center
 
-Hold **Ctrl + Alt + Shift** and press one key.
+Select the sliders on the shelf or press **Ctrl + Alt + Shift + K**. Turn off **Open studio on launch** to start with just the tool shelf.
+
+- **Ink studio** lets you sketch a test stroke. Choose **Solid**, **Fade**, **Liquid**, **Neon**, **Prism**, **Chalk**, **Pulse** or **Laser**. The settings apply to new strokes. Right-click a color to replace it.
+- **Shortcuts** has two slots for each action. Click a slot, hold optional modifiers, then press a key or mouse button. Button 3 is middle, 4 is Back and 5 is Forward. Press Backspace to unbind or Esc to cancel.
+- **Toolbar → Auto Hide** reveals the shelf at one or all display edges. Adjust both delays. Drag the six dots on the left to move it by hand.
+- **Chalkboard** has four backgrounds and an optional dot grid. The board and the desktop share the same ink.
+
+## Keyboard defaults
+
+Hold **Ctrl + Alt + Shift** and press one letter.
 
 | Key | Action |
 | --- | --- |
-| D | Switch between drawing and the pointer |
+| D | Toggle drawing |
 | P | Return to the pointer |
-| B | Add or remove the chalkboard behind your ink |
+| B | Toggle the chalkboard |
 | C | Clear all ink |
-| Z | Undo, including clear |
-| Y | Redo |
-| V | Hide or show the ink |
+| Z / Y | Undo / redo |
+| V | Hide or show ink |
 | T | Hide or show the toolbar |
+| K | Open the control center |
+| I | Next ink style |
+| N | Next color |
+| W | Next width |
 
-Use the sliders icon, then **Shortcuts**, to reassign any key. Try F8 for the drawing toggle. Esc cancels recording.
-
-## Tools
-
-Drag the dots on the left to move the toolbar. Choose a pen, highlighter, line, arrow, rectangle, ellipse or eraser. Click a chalk stick to change color. Click the dot beside the chalk or scroll over the toolbar to change width.
-
-Left-click the Nib tray icon to recover the toolbar in pointer mode. Right-click the icon and choose **Quit Nib** to exit. Quitting discards the drawing. Your selected color, width and shortcuts are saved under %LOCALAPPDATA%\Nib.
+Left-click the tray icon to recover the shelf. Right-click it for controls and **Quit Nib**. Quitting discards the drawing. Preferences live in `%LOCALAPPDATA%\Nib\settings.json`.
 
 [Project and support](https://github.com/MqMrMqR/Nib)

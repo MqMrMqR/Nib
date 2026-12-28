@@ -1,5 +1,5 @@
 //! Win32 surfaces are owned by the GUI thread. No callback accesses application state.
-use crate::settings::Binding;
+use crate::settings::{Binding, SLOTS};
 use std::ptr::{null, null_mut};
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 pub use windows_sys::{
@@ -19,7 +19,27 @@ pub const DISMISS: u32 = WM_APP + 4;
 pub const END_DRAG: u32 = WM_APP + 5;
 pub const CANCEL_RECORD: u32 = WM_APP + 6;
 pub const TASKBAR_READY: u32 = WM_APP + 7;
-pub const ESC: i32 = 20;
+pub const ESC: i32 = 90;
+pub const TICK: usize = 77;
+pub fn timer(h: HWND, ms: u32) {
+    unsafe {
+        if ms == 0 {
+            KillTimer(h, TICK);
+        } else {
+            SetTimer(h, TICK, ms, None);
+        }
+    }
+}
+pub fn bounds(pt: POINT) -> RECT {
+    unsafe {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as _,
+            ..Default::default()
+        };
+        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut info);
+        info.rcMonitor
+    }
+}
 pub const CLASS: *const u16 = w!("MqMrMqR.Nib.1");
 
 fn wide(s: &str) -> Vec<u16> {
@@ -396,6 +416,7 @@ pub fn menu(h: HWND) -> i32 {
         let m = CreatePopupMenu();
         for (i, name) in [
             "Show toolbar",
+            "Control center",
             "Draw on screen",
             "Use pointer",
             "Chalkboard",
@@ -418,15 +439,18 @@ pub fn menu(h: HWND) -> i32 {
 }
 pub fn release(h: HWND) {
     unsafe {
-        for i in 1..=8 {
+        for i in 1..=SLOTS as i32 {
             UnregisterHotKey(h, i);
         }
     }
 }
-pub fn bind(h: HWND, keys: &[Binding; 8]) -> Option<usize> {
+pub fn bind(h: HWND, keys: &[Binding; SLOTS]) -> Option<usize> {
     release(h);
     let mut failed = None;
     for (i, b) in keys.iter().enumerate() {
+        if b.key == 0 || b.mouse() {
+            continue;
+        }
         if unsafe { RegisterHotKey(h, (i + 1) as _, MOD_NOREPEAT | b.mods, b.key) } == 0
             && failed.is_none()
         {
@@ -457,4 +481,20 @@ pub fn alert(msg: &str) {
             MB_OK | MB_ICONWARNING | MB_TOPMOST,
         );
     }
+}
+
+pub fn choose_color(owner: HWND, colors: [u32; 8], index: usize) -> Option<u32> {
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let swap = |v: u32| v.swap_bytes() >> 8;
+    let mut custom = [0xffffff; 16];
+    custom[..8].copy_from_slice(&colors.map(swap));
+    let mut picker = CHOOSECOLORW {
+        lStructSize: size_of::<CHOOSECOLORW>() as _,
+        hwndOwner: owner,
+        rgbResult: swap(colors[index]),
+        lpCustColors: custom.as_mut_ptr(),
+        Flags: CC_FULLOPEN | CC_RGBINIT,
+        ..Default::default()
+    };
+    (unsafe { ChooseColorW(&mut picker) } != 0).then(|| swap(picker.rgbResult))
 }

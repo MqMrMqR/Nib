@@ -47,6 +47,7 @@ fn tour() {
     let d = Design::load().unwrap();
     let sky = Pixmap::load_png("Preview/Alpine.png").unwrap();
     std::fs::create_dir_all("dist/frames").unwrap();
+    std::fs::create_dir_all("dist/styles").unwrap();
     for frame in 0..192 {
         let mut p = Scene::new((1080, 552), None);
         let is_board = (126..178).contains(&frame);
@@ -139,13 +140,17 @@ fn tour() {
         p.fill([27, 25, w, 50], 15, 0x0c2723, 239);
         p.label(&d.bold, 51, 57, 18., caption, CREAM);
         if !shortcut.is_empty() {
-            let key = format!("Ctrl + Alt + Shift + {shortcut}");
+            let key = if frame < 40 || (74..126).contains(&frame) {
+                "Ctrl + Button 4".to_string()
+            } else {
+                format!("Ctrl + Alt + Shift + {shortcut}")
+            };
             p.rect([27, 84, 183, 32], 10, YELLOW);
             p.center(&d.bold, 118, 105, 14., &key, FOREST);
         }
         let dock = d.dock(&s, mode, tool, &ink, None, false);
         p.image.draw_pixmap(
-            94,
+            51,
             423,
             dock.image.as_ref(),
             &PixmapPaint::default(),
@@ -175,6 +180,65 @@ fn tour() {
         }
         p.image
             .save_png(format!("dist/frames/{frame:03}.png"))
+            .unwrap();
+    }
+    for frame in 0..80 {
+        let mut p = Scene::new((1080, 552), None);
+        board(&mut p.image, 1.);
+        p.label(&d.bold, 38, 60, 30., "Eight ways to draw", CREAM);
+        p.label(
+            &d.body,
+            731,
+            57,
+            18.,
+            "Next style     Ctrl + Alt + Shift + I",
+            MINT,
+        );
+        for (i, style) in STYLES.into_iter().enumerate() {
+            let x = 26 + (i % 4) as i32 * 260;
+            let y = 90 + (i / 4) as i32 * 218;
+            let phase = frame as f32 / 20.;
+            let color = [
+                0xffd257, 0x90cdff, 0xff7066, 0xe189ff, 0xffd257, 0xfff5de, 0x79ecc5, 0xff7970,
+            ][i];
+            p.rect([x, y, 247, 205], 18, 0x102e28);
+            p.label(&d.bold, x + 19, y + 36, 19., style.name(), CREAM);
+            let mut part = Pixmap::new(231, 148).unwrap();
+            let prefs = Settings {
+                style,
+                lifetime: 2,
+                ..Default::default()
+            };
+            let mut mark = Mark::new(Tool::Pen, color, 6., Pt(18., 55.)).styled(&prefs);
+            let count = if style == Style::Laser {
+                (phase * 110.).min(105.) as usize
+            } else {
+                105
+            };
+            for step in 1..=count {
+                let t = step as f32 / 105.;
+                mark.extend(Pt(
+                    18. + t * 196.,
+                    55. + (t * TAU * 1.5).sin() * 19. - t * 18.,
+                ));
+            }
+            let age = if style == Style::Laser {
+                (phase - 1.).max(0.)
+            } else {
+                phase
+            };
+            mark.render_at(&mut part, Pt::default(), age, false);
+            p.image.draw_pixmap(
+                x + 8,
+                y + 49,
+                part.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
+        p.image
+            .save_png(format!("dist/styles/{frame:03}.png"))
             .unwrap();
     }
 }

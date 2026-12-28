@@ -1,4 +1,7 @@
-use std::rc::Rc;
+use crate::settings::*;
+use std::{rc::Rc, time::Instant};
+#[path = "effects.rs"]
+mod effects;
 use tiny_skia::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +73,14 @@ pub struct Mark {
     width: f32,
     rgb: u32,
     points: Vec<Pt>,
+    style: Style,
+    opacity: u8,
+    smooth: bool,
+    life: f32,
+    speed: f32,
+    started: Instant,
+    released: Option<Instant>,
+    stamps: Vec<f32>,
 }
 
 impl Mark {
@@ -83,7 +94,23 @@ impl Mark {
                 width
             },
             points: vec![start],
+            style: Style::Solid,
+            opacity: 100,
+            smooth: true,
+            life: 5.,
+            speed: 1.,
+            started: Instant::now(),
+            released: None,
+            stamps: vec![0.],
         }
+    }
+    pub fn styled(mut self, s: &Settings) -> Self {
+        self.style = s.style;
+        self.opacity = s.opacity;
+        self.smooth = s.smooth;
+        self.life = TIMES[s.lifetime] as f32;
+        self.speed = SPEEDS[s.speed];
+        self
     }
     pub fn extend(&mut self, p: Pt) {
         if self.points.last() == Some(&p) {
@@ -91,8 +118,10 @@ impl Mark {
         }
         if !matches!(self.tool, Tool::Pen | Tool::Marker) {
             self.points.truncate(1);
+            self.stamps.truncate(1);
         }
         self.points.push(p);
+        self.stamps.push(self.started.elapsed().as_secs_f32());
     }
 
     // The same contours drive rasterization and stroke erasing, including arrowheads.
@@ -125,39 +154,16 @@ impl Mark {
 
     fn hit(&self, a: Pt, b: Pt, r: f32) -> bool {
         let radius = r + self.width / 2.;
+        if self.style == Style::Liquid && self.drops(self.age()).iter().any(|d| d.hit(a, b, radius))
+        {
+            return true;
+        }
         if self.points.len() == 1 {
             return self.points[0].distance_to(a, b) <= radius;
         }
         self.contours()
             .iter()
             .any(|line| line.windows(2).any(|p| near(a, b, p[0], p[1], radius)))
-    }
-
-    pub fn draw(&self, surface: &mut Pixmap, origin: Pt) {
-        let ink = paint(self.rgb, if self.tool == Tool::Marker { 100 } else { 255 });
-        let transform = Transform::from_translate(-origin.0, -origin.1);
-        if self.points.len() == 1 {
-            let Pt(x, y) = self.points[0];
-            if let Some(path) = PathBuilder::from_circle(x, y, self.width / 2.) {
-                surface.fill_path(&path, &ink, FillRule::Winding, transform, None);
-            }
-            return;
-        }
-        let mut path = PathBuilder::new();
-        for line in self.contours() {
-            path.move_to(line[0].0, line[0].1);
-            for (i, &Pt(x, y)) in line.iter().enumerate().skip(1) {
-                if matches!(self.tool, Tool::Pen | Tool::Marker) && i + 1 < line.len() {
-                    let p = line[i + 1];
-                    path.quad_to(x, y, (x + p.0) / 2., (y + p.1) / 2.);
-                } else {
-                    path.line_to(x, y);
-                }
-            }
-        }
-        if let Some(path) = path.finish() {
-            surface.stroke_path(&path, &ink, &stroke(self.width), transform, None);
-        }
     }
 }
 
@@ -174,6 +180,30 @@ pub struct Ink {
 impl Ink {
     pub fn active(&self) -> bool {
         self.draft.is_some()
+    }
+    pub fn moving(&self) -> bool {
+        self.marks.iter().any(|m| m.moving())
+            || self.draft.as_ref().is_some_and(|m| m.style == Style::Laser)
+    }
+    pub fn expire(&mut self) -> bool {
+        let len = self.marks.len();
+        self.marks.retain(|m| !m.expired());
+        if self.marks.len() == len {
+            return false;
+        }
+        for history in [&mut self.undo, &mut self.redo] {
+            for page in history.iter_mut() {
+                page.retain(|m| !m.expired());
+            }
+            history.dedup_by(|a, b| Self::same(a, b));
+            while history.last().is_some_and(|p| Self::same(p, &self.marks)) {
+                history.pop();
+            }
+        }
+        true
+    }
+    fn same(a: &Page, b: &Page) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Rc::ptr_eq(a, b))
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
@@ -207,27 +237,35 @@ impl Ink {
         }
     }
     pub fn finish(&mut self) {
-        if let Some(mark) = self.draft.take() {
+        if let Some(mut mark) = self.draft.take() {
             if let Some(old) = self.previous.take() {
                 if old.len() != self.marks.len() {
                     self.record(old);
                 }
             } else {
                 self.record(self.marks.clone());
+                mark.released = Some(Instant::now());
                 self.marks.push(Rc::new(mark));
             }
         }
     }
     pub fn undo(&mut self) {
         self.finish();
-        if let Some(old) = self.undo.pop() {
-            self.redo.push(std::mem::replace(&mut self.marks, old));
-        }
+        Self::step(&mut self.marks, &mut self.undo, &mut self.redo);
     }
     pub fn redo(&mut self) {
         self.finish();
-        if let Some(next) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.marks, next));
+        Self::step(&mut self.marks, &mut self.redo, &mut self.undo);
+    }
+    fn step(page: &mut Page, from: &mut Vec<Page>, to: &mut Vec<Page>) {
+        page.retain(|m| !m.expired());
+        while let Some(mut old) = from.pop() {
+            old.retain(|m| !m.expired());
+            if Self::same(page, &old) {
+                continue;
+            }
+            to.push(std::mem::replace(page, old));
+            break;
         }
     }
     pub fn clear(&mut self) {
@@ -237,10 +275,14 @@ impl Ink {
             self.record(old);
         }
     }
-    pub fn draw(&self, surface: &mut Pixmap, origin: Pt) {
+    pub fn settled(&self, surface: &mut Pixmap, origin: Pt) {
         for m in &self.marks {
             m.draw(surface, origin);
         }
+    }
+    #[cfg(test)]
+    pub fn draw(&self, surface: &mut Pixmap, origin: Pt) {
+        self.settled(surface, origin);
         self.draw_draft(surface, origin);
     }
     pub fn erasing(&self) -> bool {
@@ -255,14 +297,35 @@ impl Ink {
     }
 }
 
+#[cfg(test)]
 pub fn board(surface: &mut Pixmap, scale: f32) {
-    surface.fill(Color::from_rgba8(16, 62, 52, 255));
+    paper(surface, scale, &Settings::default())
+}
+pub const PAPERS: [u32; 4] = [0x103e34, 0x192841, 0x16181e, 0xfaf4e5];
+pub fn paper(surface: &mut Pixmap, scale: f32, s: &Settings) {
+    let c = PAPERS[s.board_paper];
+    surface.fill(Color::from_rgba8(
+        (c >> 16) as u8,
+        (c >> 8) as u8,
+        c as u8,
+        255,
+    ));
+    if !s.grid {
+        return;
+    }
+    let dot = match s.board_paper {
+        0 => [44, 88, 75, 255],
+        1 => [56, 76, 101, 255],
+        2 => [54, 57, 62, 255],
+        _ => [206, 201, 187, 255],
+    };
     let gap = (28. * scale).round() as usize;
     let w = surface.width() as usize;
     for y in (gap / 2..surface.height() as usize).step_by(gap) {
         for x in (gap / 2..w - 1).step_by(gap) {
             let i = (y * w + x) * 4;
-            surface.data_mut()[i..i + 8].copy_from_slice(&[44, 88, 75, 255, 44, 88, 75, 255]);
+            surface.data_mut()[i..i + 4].copy_from_slice(&dot);
+            surface.data_mut()[i + 4..i + 8].copy_from_slice(&dot);
         }
     }
 }
@@ -270,6 +333,22 @@ pub fn board(surface: &mut Pixmap, scale: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn expired_fade_does_not_consume_an_undo_step() {
+        let mut ink = Ink::default();
+        draw(&mut ink, Tool::Pen, Pt(0., 1.), Pt(10., 20.));
+        let mut m = Mark::new(Tool::Pen, 0xffffff, 4., Pt(0., 0.));
+        m.style = Style::Fade;
+        m.life = 0.;
+        ink.start(m);
+        ink.finish();
+        assert!(ink.expire());
+        ink.undo();
+        assert!(ink.marks.is_empty());
+        ink.redo();
+        assert_eq!(ink.marks.len(), 1);
+        assert!(!ink.can_redo());
+    }
     fn draw(ink: &mut Ink, tool: Tool, a: Pt, b: Pt) {
         ink.start(Mark::new(tool, 0xff4400, 4., a));
         ink.drag(b);

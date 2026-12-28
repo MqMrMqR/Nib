@@ -4,8 +4,8 @@
 
 **Windows 10 & 11 · x64 · Rust · Win32**
 
-Circle a detail on a playing video. Right-click, press play or switch tabs, and keep the circle in place.
-Nib draws on a transparent layer over your live desktop. It never takes a screenshot.
+Press **Ctrl + Button 4** to draw on your live desktop. Press it again to click through your drawing.
+Scroll the page, type in your editor or pause a video while your ink stays on screen.
 
 <a href="https://github.com/MqMrMqR/Nib/releases/latest/download/Nib-Setup-x64.msi"><img src="Preview/Install.svg" alt="Windows installer" height="54"></a>
 &nbsp;
@@ -19,47 +19,82 @@ Nib draws on a transparent layer over your live desktop. It never takes a screen
 
 [![Illustrated tour of drawing over a player, using the pointer with the ink visible and revealing the chalkboard](Preview/Tour.webp)](https://github.com/MqMrMqR/Nib/releases/latest/download/Nib-Tour.mp4)
 
-[Watch the 12-second tour](https://github.com/MqMrMqR/Nib/releases/latest/download/Nib-Tour.mp4) · [Shortcuts](#shortcuts) · [Build](#build)
+[Watch the 16-second tour](https://github.com/MqMrMqR/Nib/releases/latest/download/Nib-Tour.mp4) · [Shortcuts](#shortcuts) · [Build](#build)
 
-## Try it in a minute
+## Draw on your screen
 
-1. Install Nib or run **Nib.exe** directly. The first launch opens a quick guide. Later launches start in **Pointer** mode.
-2. Choose **Draw on screen**. Pick a chalk color and drag over any window. The keyboard stays with the app you were using.
-3. **Right-click the drawing surface or press Esc**. Click, type, scroll or switch apps. The ink stays fixed at its screen coordinates as content moves underneath.
-4. Choose the **board icon** to put a dotted chalkboard behind your ink. Click it again to keep drawing on the desktop. Esc returns to the pointer.
-5. Click the **bin** to clear everything. One **Undo** restores it.
+1. Install Nib or run **Nib.exe** directly. If you already have an older version running, right-click its tray icon and choose **Quit Nib** first. Quitting discards unsaved ink.
+2. Sketch in **Ink studio** to try a style. Right-click any color to replace it. Select **Draw on screen** to start.
+3. Press **Ctrl + Button 4** (the Back button on your mouse) to switch between drawing and using your apps. **Esc** or a right-click on the drawing surface also returns to the pointer.
+4. Click the **bin** to clear the screen. One **Undo** restores the drawing. Ink stays pinned to the screen if the document underneath scrolls.
 
-![Nib toolbar with chalk colors, brush width, tools and history](Preview/Tools.png)
+![Tool shelf with pens, shapes, editable colors, width and style controls](Preview/Tools.png)
 
-Drag the six dots to move the shelf. Use the pen, translucent highlighter, line, arrow, rectangle, ellipse or stroke eraser. Choose one of eight chalk sticks. Click the width dot or scroll over the shelf to cycle through six sizes.
+Drag the dots on the left to move the shelf. Choose the pen, translucent highlighter, line, arrow, rectangle, ellipse or stroke eraser. Scroll on the shelf to cycle through six widths. The style button changes the ink for the next stroke.
+
+## Ink studio
+
+Open the sliders on the shelf or press **Ctrl + Alt + Shift + K**. Draw a test stroke in the preview, then try the eight styles on your own handwriting. Change smoothing, opacity, timing and drip speed. Turn off **Open studio on launch** to start with just the shelf.
+
+![Ink studio with the liquid brush and its live preview](Preview/Studio.png)
+
+![Animated comparison of all eight ink styles](Preview/Effects.webp)
+
+| Ink | Behavior |
+| --- | --- |
+| Solid | Stays in place until erased. |
+| Fade | Holds briefly and fades away after the selected lifetime. |
+| Liquid | Forms rivulets and hanging beads. Larger droplets break free and fall. Try a slower or faster flow. |
+| Neon | Adds a bright core and a soft glow. |
+| Prism | Spans the stroke with a spectrum of colors. |
+| Chalk | Adds speckled edges and a dry, grainy texture. |
+| Pulse | Disappears and reappears on a repeating cycle. |
+| Laser | A luminous tip leaves a shortening tail that fades out. |
+
+The timing control ranges from **1 to 30 seconds**. It sets the lifetime for Fade and Laser and the cycle length for Pulse. Every stroke remembers its own settings. Expired ink stays gone when you undo another edit.
 
 ## Shortcuts
 
-Hold **Ctrl + Alt + Shift** and press one letter. Use the sliders icon → **Shortcuts** to change any binding. For a one-key toggle, select **Toggle drawing** and press **F8**.
+Each action has two independent slots. Choose a slot, hold any modifiers and press a key or mouse button. **Backspace** clears it and **Esc** cancels. You can keep both a keyboard and a mouse binding for the same action.
 
-| Key | What happens |
+![Primary and alternate shortcuts including Ctrl + Button 4](Preview/Shortcuts.png)
+
+**Button 3** is middle, **Button 4** is Back and **Button 5** is Forward. The default mouse shortcut consumes Ctrl + Button 4 while leaving an unmodified Back click alone. If your mouse software remaps its buttons, bind the actual input it sends.
+
+For the default keyboard shortcuts, hold **Ctrl + Alt + Shift** and press one letter.
+
+| Key | Action |
 | :--: | --- |
-| **D** | Switch between drawing and the pointer |
-| **P** | Return to the pointer from drawing or the board |
+| **D** | Toggle drawing |
+| **P** | Return to the pointer |
 | **B** | Add or remove the chalkboard behind your ink |
 | **C** | Clear all ink |
-| **Z** / **Y** | Undo / redo, including clear and whole eraser drags |
+| **Z** / **Y** | Undo / redo |
 | **V** | Hide or reveal all ink in pointer mode |
 | **T** | Hide or show the tool shelf |
+| **K** | Open the control center |
+| **I** | Cycle through ink styles |
+| **N** | Next color |
+| **W** | Next stroke width |
+
+Letters and top-row numbers require Ctrl or Alt. You can assign a function key such as **F8** on its own. F12 is reserved. Duplicate or unavailable bindings leave the previous shortcuts in place.
+
+## Auto Hide and chalkboard
 
 <p align="center">
-  <a href="Preview/Guide.png"><img width="47%" src="Preview/Guide.png" alt="First launch and drawing controls"></a>
-  &nbsp;
-  <a href="Preview/Shortcuts.png"><img width="47%" src="Preview/Shortcuts.png" alt="Customizable shortcuts"></a>
+  <a href="Preview/AutoHide.png"><img width="48%" src="Preview/AutoHide.png" alt="Edge selection and independent timing controls"></a>
+  <a href="Preview/Board.png"><img width="48%" src="Preview/Board.png" alt="Four chalkboard backgrounds and a dot grid toggle"></a>
 </p>
 
-- Letter and number shortcuts require Ctrl or Alt. Function keys can stand alone, except F12. Esc cancels recording. If Windows rejects a change, Nib restores the previous bindings.
-- **Lost the toolbar?** Left-click the Nib tray icon or launch Nib again. The shelf returns on the display under the pointer. Right-click the tray icon → **Quit Nib** to exit.
-- The installer is per-user. The portable version is a single executable. Neither version needs a separate browser runtime. This release is unsigned.
+**Toolbar → Auto Hide** lets you bring back the shelf from any screen edge or just one you choose. Move to the edge of the display and pause briefly. Set the reveal and hide delays separately. The shelf stays available while you use it. Left-click the Nib tray icon to recover it manually.
+
+**Chalkboard** gives you Evergreen, Midnight, Graphite and Ivory backgrounds with an optional dot grid. The board and desktop share the same drawing. Press Esc to return to the pointer.
 
 ## What stays local
 
-Ink and up to 128 undo steps stay in memory until you quit. Both packages share the color, width and key bindings in `%LOCALAPPDATA%\Nib\settings.json`. Nib has no account, analytics, screen capture or network service.
+Ink and up to 128 undo steps stay in memory until you quit. Both packages share preferences in `%LOCALAPPDATA%\Nib\settings.json`. Nib has no account, analytics, screen capture or network service.
+
+Mouse shortcuts use a Windows mouse hook while assigned or being recorded. Only middle and side button combinations are matched. Nib does not log input. The per-user installer and portable executable are unsigned.
 
 The board covers the virtual desktop, including additional displays. Your foreground app can still receive keystrokes. Exclusive fullscreen and protected Windows surfaces may cover overlays. Use windowed or borderless mode when presenting.
 
@@ -92,7 +127,10 @@ cargo test --locked --release windows_test -- --ignored --test-threads=1
 | --- | --- |
 | [ink.rs](src/ink.rs) | Stroke geometry, marker opacity, erasing and undo history |
 | [native.rs](src/native.rs) | Win32 layered windows, DPI, tray menu and global hotkeys |
-| [ui.rs](src/ui.rs) | Rust-rendered shelf, quick guide and key editor |
+| [effects.rs](src/effects.rs) | Animated ink, glow, gradients and liquid motion |
+| [buttons.rs](src/buttons.rs) | Side and middle mouse shortcuts |
+| [edge.rs](src/edge.rs) | Toolbar placement and timing |
+| [panel.rs](src/panel.rs) | Rust-rendered control center and live preview |
 | [main.rs](src/main.rs) | Desktop modes, input and rendering |
 | [Windows workflow](.github/workflows/windows.yml) | Formatting, lint, tests and packaging |
 
