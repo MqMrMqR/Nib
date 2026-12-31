@@ -1,3 +1,9 @@
+> [!IMPORTANT]
+> **This project has moved to [Vellayer](https://github.com/MqMrMqR/Vellayer).** Nib now lives in Vellayer as the drawing and whiteboard tool.
+> [Download Vellayer for Windows](https://github.com/MqMrMqR/Vellayer/releases/latest) · [Read the guide](https://github.com/MqMrMqR/Vellayer#readme) · [Report an issue](https://github.com/MqMrMqR/Vellayer/issues)
+>
+> This repository is archived for reference. Future updates and support are available in Vellayer.
+
 [![Nib — Draw on your screen](Preview/Nib.webp)](#see-it-in-motion)
 
 <div align="center">
